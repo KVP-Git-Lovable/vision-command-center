@@ -10,33 +10,115 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
+import { Route as IncidentsRouteImport } from './routes/incidents'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
+import { Route as VideoWallRouteImport } from './routes/video-wall'
+import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DetectionStudioRoute = DetectionStudioRouteImport.update({
+  id: '/detection-studio',
+  path: '/detection-studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IncidentsRoute = IncidentsRouteImport.update({
+  id: '/incidents',
+  path: '/incidents',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitesCamerasRoute = SitesCamerasRouteImport.update({
+  id: '/sites-cameras',
+  path: '/sites-cameras',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VideoWallRoute = VideoWallRouteImport.update({
+  id: '/video-wall',
+  path: '/video-wall',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
+  id: '/api/public/ingest',
+  path: '/api/public/ingest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/detection-studio': typeof DetectionStudioRoute
+  '/incidents': typeof IncidentsRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sites-cameras': typeof SitesCamerasRoute
+  '/video-wall': typeof VideoWallRoute
+  '/api/public/ingest': typeof ApiPublicIngestRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/detection-studio': typeof DetectionStudioRoute
+  '/incidents': typeof IncidentsRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sites-cameras': typeof SitesCamerasRoute
+  '/video-wall': typeof VideoWallRoute
+  '/api/public/ingest': typeof ApiPublicIngestRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/detection-studio': typeof DetectionStudioRoute
+  '/incidents': typeof IncidentsRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sites-cameras': typeof SitesCamerasRoute
+  '/video-wall': typeof VideoWallRoute
+  '/api/public/ingest': typeof ApiPublicIngestRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/detection-studio'
+    | '/incidents'
+    | '/reset-password'
+    | '/sites-cameras'
+    | '/video-wall'
+    | '/api/public/ingest'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/detection-studio'
+    | '/incidents'
+    | '/reset-password'
+    | '/sites-cameras'
+    | '/video-wall'
+    | '/api/public/ingest'
+  id:
+    | '__root__'
+    | '/'
+    | '/detection-studio'
+    | '/incidents'
+    | '/reset-password'
+    | '/sites-cameras'
+    | '/video-wall'
+    | '/api/public/ingest'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DetectionStudioRoute: typeof DetectionStudioRoute
+  IncidentsRoute: typeof IncidentsRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SitesCamerasRoute: typeof SitesCamerasRoute
+  VideoWallRoute: typeof VideoWallRoute
+  ApiPublicIngestRoute: typeof ApiPublicIngestRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +130,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/detection-studio': {
+      id: '/detection-studio'
+      path: '/detection-studio'
+      fullPath: '/detection-studio'
+      preLoaderRoute: typeof DetectionStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/incidents': {
+      id: '/incidents'
+      path: '/incidents'
+      fullPath: '/incidents'
+      preLoaderRoute: typeof IncidentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sites-cameras': {
+      id: '/sites-cameras'
+      path: '/sites-cameras'
+      fullPath: '/sites-cameras'
+      preLoaderRoute: typeof SitesCamerasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/video-wall': {
+      id: '/video-wall'
+      path: '/video-wall'
+      fullPath: '/video-wall'
+      preLoaderRoute: typeof VideoWallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/ingest': {
+      id: '/api/public/ingest'
+      path: '/api/public/ingest'
+      fullPath: '/api/public/ingest'
+      preLoaderRoute: typeof ApiPublicIngestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DetectionStudioRoute: DetectionStudioRoute,
+  IncidentsRoute: IncidentsRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SitesCamerasRoute: SitesCamerasRoute,
+  VideoWallRoute: VideoWallRoute,
+  ApiPublicIngestRoute: ApiPublicIngestRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

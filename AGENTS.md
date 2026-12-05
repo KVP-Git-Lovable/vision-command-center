@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Vision architecture
+- Public routes render read-only demo data; signed-in workspace reads use the generated browser client and organization/site RLS so demo preview never exposes customer data.
+- Vision analysis, detection drafting, and natural-language filter translation use authenticated server functions; model calls stay behind a server-only VisionAdapter so providers can be changed without changing the pipeline.
+- Camera frames are JPEGs downscaled in the browser; durable frame_checks drive temporal confirmation and private image paths are organization/site scoped.
+- Review state changes use a transactional database function with site authorization and audit recording so UI controls cannot bypass access rules.
+- Each content screen is a top-level SSR route inside the shared Quickapp shell; sign-in is inline for mutations rather than redirecting public preview pages.

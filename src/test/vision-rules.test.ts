@@ -1,0 +1,16 @@
+import {describe,it,expect} from 'vitest';
+import {disposition,riskScore,scheduleActive,type Verdict} from '@/lib/vision/rules';
+const verdict:Verdict={reasoning:'No helmet visible',incident_detected:true,matched_detection:'ppe',severity:'high',people_count:1,confidence:.8,summary:'Helmet missing',recommended_action:'Check PPE'};
+const detection={mode:'live',confidence_alert:.8,confidence_log:.6,temporal_confirmation:true,minimum_duration_sec:0};
+describe('Vision framework requirements',()=>{
+ it('alerts at exactly 0.80 after 2-of-3 confirmation',()=>expect(disposition(verdict,detection,[{verdict,at:900}],1000)).toBe('alert'));
+ it('logs 0.60 quietly',()=>expect(disposition({...verdict,confidence:.6},detection,[],1000)).toBe('quiet'));
+ it('logs 0.79 quietly rather than raising a live alert',()=>expect(disposition({...verdict,confidence:.79},detection,[{verdict,at:900}],1000)).toBe('quiet'));
+ it('does not alert below 0.60',()=>expect(disposition({...verdict,confidence:.59},detection,[],1000)).toBe('clear'));
+ it('does not alert on only one positive frame',()=>expect(disposition(verdict,detection,[],1000)).toBe('pending'));
+ it('does not count confirmations from a different detection',()=>expect(disposition(verdict,detection,[{verdict:{...verdict,matched_detection:'fire'},at:900}],1000)).toBe('pending'));
+ it('shadow mode never raises live incidents',()=>expect(disposition(verdict,{...detection,mode:'shadow'},[{verdict,at:900}],1000)).toBe('quiet'));
+ it('scores impact times confidence times customer priority',()=>expect(riskScore(4,.96,5)).toBe(19.2));
+ it('respects minimum duration',()=>expect(disposition(verdict,{...detection,minimum_duration_sec:10},[{verdict,at:900}],1000)).toBe('pending'));
+ it('respects camera schedule in India site time',()=>{expect(scheduleActive('08:00-18:00',new Date('2026-12-05T04:00:00Z'))).toBe(true);expect(scheduleActive('08:00-18:00',new Date('2026-12-05T18:00:00Z'))).toBe(false)});
+});
