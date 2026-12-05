@@ -1,0 +1,7 @@
+DROP POLICY images_read ON storage.objects;
+CREATE POLICY images_read ON storage.objects FOR SELECT TO authenticated USING(bucket_id IN('incident-snapshots','baselines') AND EXISTS(SELECT 1 FROM public.sites s WHERE s.organization_id::text=(storage.foldername(name))[1] AND s.id::text=(storage.foldername(name))[2] AND public.vision_site_access(s.organization_id,s.id)));
+ALTER TABLE public.user_roles ADD CONSTRAINT site_manager_needs_site CHECK(role<>'site_manager' OR site_id IS NOT NULL);
+CREATE FUNCTION public.vision_audit_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN IF auth.uid() IS NOT NULL THEN INSERT INTO public.audit_log(organization_id,user_id,entity_id,action) VALUES(COALESCE(NEW.organization_id,OLD.organization_id),auth.uid(),COALESCE(NEW.id,OLD.id),TG_TABLE_NAME||'_'||lower(TG_OP)); END IF; RETURN COALESCE(NEW,OLD); END $$;
+CREATE TRIGGER camera_audit AFTER INSERT OR UPDATE OR DELETE ON public.cameras FOR EACH ROW EXECUTE FUNCTION public.vision_audit_change();
+CREATE TRIGGER detection_audit AFTER INSERT OR UPDATE OR DELETE ON public.detections FOR EACH ROW EXECUTE FUNCTION public.vision_audit_change();
+CREATE TRIGGER site_audit AFTER INSERT OR UPDATE OR DELETE ON public.sites FOR EACH ROW EXECUTE FUNCTION public.vision_audit_change();

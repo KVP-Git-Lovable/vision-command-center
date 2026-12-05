@@ -15,6 +15,27 @@
       "when": 1796438731498,
       "tag": "0001_vision_workspace_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796439505934,
+      "tag": "0002_vision_private_site_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796439783749,
+      "tag": "0003_vision_snapshot_policy_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796439942350,
+      "tag": "0004_vision_priority_escalation",
+      "breakpoints": true
     }
   ]
 }

@@ -797,6 +797,7 @@ export type Database = {
         Args: { industry_name: string; workspace_name: string }
         Returns: string
       }
+      vision_escalate_due: { Args: { _org: string }; Returns: number }
       vision_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }
       vision_review_incident: {
         Args: {

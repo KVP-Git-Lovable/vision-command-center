@@ -1,0 +1,2 @@
+DROP POLICY images_read ON storage.objects;
+CREATE POLICY images_read ON storage.objects FOR SELECT TO authenticated USING(bucket_id IN('incident-snapshots','baselines') AND EXISTS(SELECT 1 FROM public.sites s WHERE s.organization_id::text=(storage.foldername(storage.objects.name))[1] AND s.id::text=(storage.foldername(storage.objects.name))[2] AND public.vision_site_access(s.organization_id,s.id)));
