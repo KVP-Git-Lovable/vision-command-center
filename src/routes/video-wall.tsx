@@ -19,7 +19,10 @@ import { cameraBudget } from "@/lib/vision/rules";
 import { analyzeFrame } from "@/lib/vision/functions";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { LivePlayer } from "@/components/vision/live-player";
+import { getLiveStreams } from "@/lib/vision/stream";
+import { DEMO_ORG } from "@/lib/vision/data";
 import { toast } from "sonner";
 export const Route = createFileRoute("/video-wall")({
   head: () => ({
@@ -39,12 +42,29 @@ export const Route = createFileRoute("/video-wall")({
 });
 function VideoWall() {
   const { data } = useWorkspace(),
+    auth = useVisionAuth(),
+    liveStreamsFn = useServerFn(getLiveStreams),
+    { data: liveStreams } = useQuery({
+      queryKey: ["vision-live-streams", auth.org],
+      queryFn: () => liveStreamsFn(),
+      enabled: !!auth.user && auth.org !== DEMO_ORG,
+      staleTime: 60_000,
+      retry: false,
+    }),
+    live = new Set(liveStreams?.cameraIds ?? []),
     [grid, setGrid] = useState(2),
     [cameraId, setCameraId] = useState(""),
     [consoleOpen, setConsoleOpen] = useState(true);
   return (
     <>
-      <PageHeading title="Video Wall" subtitle="Latest sampled frames · no live camera relay">
+      <PageHeading
+        title="Video Wall"
+        subtitle={
+          live.size
+            ? `${live.size} live stream${live.size > 1 ? "s" : ""} · other tiles show latest sampled frames`
+            : "Latest sampled frames · no live camera relay"
+        }
+      >
         <div className="flex gap-1 rounded border p-1">
           {[
             [1, Square],
@@ -82,7 +102,14 @@ function VideoWall() {
                 setConsoleOpen(true);
               }}
             >
-              <CameraImage path={c.last_snapshot_path} demo={c.demo_image} />
+              {live.has(c.id) ? (
+                <LivePlayer
+                  cameraId={c.id}
+                  fallback={<CameraImage path={c.last_snapshot_path} demo={c.demo_image} />}
+                />
+              ) : (
+                <CameraImage path={c.last_snapshot_path} demo={c.demo_image} />
+              )}
               <div className="camera-overlay" />
               <div className="absolute left-4 right-4 top-4 flex justify-between">
                 <span className="rounded bg-overlay px-2 py-1 text-[10px] text-chrome-foreground">
@@ -96,9 +123,11 @@ function VideoWall() {
               <div className="absolute bottom-4 left-4 right-4 flex justify-between text-[10px] text-chrome-foreground">
                 <span>{data.sites.find((s) => s.id === c.site_id)?.name}</span>
                 <span>
-                  {c.last_frame_at
-                    ? new Date(c.last_frame_at).toLocaleTimeString()
-                    : "No frame yet"}
+                  {live.has(c.id)
+                    ? "Live view"
+                    : c.last_frame_at
+                      ? new Date(c.last_frame_at).toLocaleTimeString()
+                      : "No frame yet"}
                 </span>
               </div>
             </div>

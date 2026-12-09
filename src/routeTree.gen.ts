@@ -16,6 +16,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
+import { Route as ApiPublicStreamAuthRouteImport } from './routes/api/public/stream-auth'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +53,11 @@ const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
   path: '/api/public/ingest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStreamAuthRoute = ApiPublicStreamAuthRouteImport.update({
+  id: '/api/public/stream-auth',
+  path: '/api/public/stream-auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +67,7 @@ export interface FileRoutesByFullPath {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +77,7 @@ export interface FileRoutesByTo {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +88,7 @@ export interface FileRoutesById {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +100,7 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/stream-auth'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +110,7 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/stream-auth'
   id:
     | '__root__'
     | '/'
@@ -109,6 +120,7 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/stream-auth'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +131,7 @@ export interface RootRouteChildren {
   SitesCamerasRoute: typeof SitesCamerasRoute
   VideoWallRoute: typeof VideoWallRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
+  ApiPublicStreamAuthRoute: typeof ApiPublicStreamAuthRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicIngestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/stream-auth': {
+      id: '/api/public/stream-auth'
+      path: '/api/public/stream-auth'
+      fullPath: '/api/public/stream-auth'
+      preLoaderRoute: typeof ApiPublicStreamAuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +203,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitesCamerasRoute: SitesCamerasRoute,
   VideoWallRoute: VideoWallRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
+  ApiPublicStreamAuthRoute: ApiPublicStreamAuthRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

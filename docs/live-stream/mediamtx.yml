@@ -1,0 +1,53 @@
+# MediaMTX config for the Vision Command Center live tile (test + Hikvision channel 3).
+# Keys not listed here use MediaMTX defaults. Checked against the mediamtx.yml on
+# bluenviron/mediamtx main (Dec 2026); re-check key names if you use a much older release.
+# NO PASSWORDS IN THIS FILE. The NVR URL is given through an environment variable (see README).
+
+logLevel: info
+
+# Every viewer is checked by the app (the token from getStreamToken).
+authMethod: http
+# Local test: the app's dev server on this same PC. Change the port to what `npm run dev` prints.
+# Production: the app's public URL, e.g. https://YOUR-APP-DOMAIN/api/public/stream-auth
+authHTTPAddress: http://localhost:8080/api/public/stream-auth
+
+api: false
+
+rtsp: true
+rtspAddress: :8554
+
+webrtc: true
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# For production, restrict to your app's origin, e.g. ["https://YOUR-APP-DOMAIN"]
+webrtcAllowOrigins: ["*"]
+
+hls: true
+hlsAddress: :8888
+hlsAllowOrigins: ["*"]
+
+paths:
+  # Step 1: looping sample video, published by ffmpeg from this PC.
+  test:
+
+  # Step 2: Hikvision DS-7608N1-Q1 channels (sub-stream = channel number + "02").
+  # Set each source with an environment variable on the site PC, never in this file, e.g. (PowerShell):
+  #   $env:MTX_PATHS_NVRCH3_SOURCE = "rtsp://NVR_USER:NVR_PASS@NVR_IP:554/Streaming/Channels/302"
+  # Add one variable per channel you want live (NVRCH1 -> 102, NVRCH2 -> 202, ... NVRCH8 -> 802).
+  # Paths without a variable simply stay empty and their tiles keep showing snapshots.
+  nvrch1:
+    source: publisher
+  nvrch2:
+    source: publisher
+  nvrch3:
+    source: publisher
+  nvrch4:
+    source: publisher
+  nvrch5:
+    source: publisher
+  nvrch6:
+    source: publisher
+  nvrch7:
+    source: publisher
+  nvrch8:
+    source: publisher
