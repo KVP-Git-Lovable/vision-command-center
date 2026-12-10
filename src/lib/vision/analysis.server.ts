@@ -1,62 +1,173 @@
 import type { supabase } from "@/integrations/supabase/client";
+import type { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { Database } from "@/integrations/supabase/types";
 import { compilePrompt, disposition, riskScore, scheduleActive, verdictSchema } from "./rules";
 import { lovableVision } from "./model.server";
+
+type Camera = Database["public"]["Tables"]["cameras"]["Row"];
+
+function frameBytes(frame: string) {
+  const dataPart = frame.split(",")[1];
+  if (!dataPart) throw new Error("Invalid frame");
+  return Uint8Array.from(atob(dataPart), (c) => c.charCodeAt(0));
+}
+
+async function saveLatestFrame(
+  admin: typeof supabaseAdmin,
+  camera: Camera,
+  bytes: Uint8Array,
+) {
+  const path = `${camera.organization_id}/${camera.site_id}/${camera.id}/latest.jpg`;
+  const { error } = await admin.storage
+    .from("incident-snapshots")
+    .upload(path, bytes, { contentType: "image/jpeg", upsert: true });
+  if (error) throw new Error(error.message);
+  await admin
+    .from("cameras")
+    .update({ last_frame_at: new Date().toISOString(), status: "online", last_snapshot_path: path })
+    .eq("id", camera.id);
+  return path;
+}
+
+async function logCheck(
+  admin: typeof supabaseAdmin,
+  camera: Camera,
+  values: {
+    model: string;
+    latency_ms?: number;
+    cost_estimate?: number | null;
+    raw_json?: NonNullable<import("@/integrations/supabase/types").Json>;
+    disposition: string;
+  },
+) {
+  const { error } = await admin.from("frame_checks").insert({
+    camera_id: camera.id,
+    site_id: camera.site_id,
+    organization_id: camera.organization_id,
+    ...values,
+  });
+  if (error) throw new Error(error.message);
+}
+
+function clearResult(dispositionValue: string, start: number, message: string) {
+  return {
+    verdict: {
+      reasoning: message,
+      incident_detected: false,
+      matched_detection: null,
+      severity: "low" as const,
+      people_count: 0,
+      confidence: 0,
+      summary: message,
+      recommended_action: "No action required",
+    },
+    model: "connectivity",
+    cost: 0,
+    disposition: dispositionValue,
+    incidentId: null,
+    emailError: null,
+    latencyMs: Date.now() - start,
+  };
+}
+
 export async function analyzeCamera(
   client: typeof supabase,
   cameraId: string,
   frame: string,
   userId: string | null,
 ) {
+  const start = Date.now();
   const { data: camera, error } = await client
     .from("cameras")
     .select("*")
     .eq("id", cameraId)
     .single();
   if (error || !camera) throw new Error("Camera unavailable");
-  const { data: links } = await client
-    .from("camera_detections")
-    .select("detection_id")
-    .eq("camera_id", cameraId)
-    .limit(100);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const bytes = frameBytes(frame);
+  await saveLatestFrame(supabaseAdmin, camera, bytes);
+
+  const [{ data: links }, { data: site }] = await Promise.all([
+    client.from("camera_detections").select("detection_id").eq("camera_id", cameraId).limit(100),
+    client.from("sites").select("timezone").eq("id", camera.site_id).single(),
+  ]);
+  const timezone = site?.timezone ?? "Asia/Kolkata";
+  if (!scheduleActive(`${camera.monitoring_start}-${camera.monitoring_end}`, new Date(), timezone)) {
+    const message = "Camera is outside its monitoring hours";
+    await logCheck(supabaseAdmin, camera, {
+      model: "schedule",
+      cost_estimate: 0,
+      disposition: "outside_schedule",
+      raw_json: { message },
+    });
+    return clearResult("outside_schedule", start, message);
+  }
+  const { count: checksToday, error: countError } = await supabaseAdmin
+    .from("frame_checks")
+    .select("id", { count: "exact", head: true })
+    .eq("camera_id", camera.id)
+    .gte("checked_at", new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+  if (countError) throw new Error(countError.message);
+  if ((checksToday ?? 0) >= camera.daily_check_limit) {
+    const message = "Daily camera check limit reached";
+    return clearResult("daily_limit", start, message);
+  }
+
   const ids = (links ?? []).map((l) => l.detection_id);
-  if (!ids.length) throw new Error("Assign a detection to this camera first");
-  const { data: site } = await client
-    .from("sites")
-    .select("timezone")
-    .eq("id", camera.site_id)
-    .single();
+  if (!ids.length) {
+    const message = "Camera connected; assign a detection to begin AI checks";
+    await logCheck(supabaseAdmin, camera, {
+      model: "connectivity",
+      cost_estimate: 0,
+      disposition: "unconfigured",
+      raw_json: { message },
+    });
+    return clearResult("unconfigured", start, message);
+  }
   const { data: rows } = await client
     .from("detections")
     .select("*")
     .in("id", ids)
     .eq("is_active", true)
     .limit(100);
-  const detections = (rows ?? []).filter((d) =>
-    scheduleActive(d.schedule, new Date(), site?.timezone ?? "Asia/Kolkata"),
-  );
-  if (!detections.length) throw new Error("No active detections in this schedule");
+  const detections = (rows ?? []).filter((d) => scheduleActive(d.schedule, new Date(), timezone));
+  if (!detections.length) {
+    const message = "No detections are active in the current schedule";
+    await logCheck(supabaseAdmin, camera, {
+      model: "schedule",
+      cost_estimate: 0,
+      disposition: "outside_schedule",
+      raw_json: { message },
+    });
+    return clearResult("outside_schedule", start, message);
+  }
+
   let baseline: string | undefined;
   if (camera.baseline_path) {
     const { data } = await client.storage.from("baselines").download(camera.baseline_path);
     if (data) {
-      const bytes = new Uint8Array(await data.arrayBuffer());
+      const baselineBytes = new Uint8Array(await data.arrayBuffer());
       let binary = "";
-      for (const b of bytes) binary += String.fromCharCode(b);
+      for (const b of baselineBytes) binary += String.fromCharCode(b);
       baseline = `data:${data.type};base64,${btoa(binary)}`;
     }
   }
-  const start = Date.now();
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
   let result: Awaited<ReturnType<typeof lovableVision.analyze>>;
   try {
     result = await lovableVision.analyze(compilePrompt(detections, camera.zone_notes), frame, baseline);
   } catch (error) {
-    await supabaseAdmin.from('frame_checks').insert({ camera_id: camera.id, site_id: camera.site_id, organization_id: camera.organization_id, model: 'openai/gpt-6-astra', latency_ms: Date.now() - start, cost_estimate: null, disposition: 'model_error', raw_json: { error: 'Vision analysis failed' } });
+    await logCheck(supabaseAdmin, camera, {
+      model: "openai/gpt-6-astra",
+      latency_ms: Date.now() - start,
+      cost_estimate: null,
+      disposition: "model_error",
+      raw_json: { error: "Vision analysis failed" },
+    });
     throw error;
   }
   const detection = detections.find((d) => d.id === result.verdict.matched_detection);
-  if (result.verdict.incident_detected && !detection)
-    throw new Error("AI returned an unknown detection");
+  if (result.verdict.incident_detected && !detection) throw new Error("AI returned an unknown detection");
   const { data: previous } = await client
     .from("frame_checks")
     .select("raw_json,checked_at")
@@ -68,33 +179,16 @@ export async function analyzeCamera(
     return parsed.success ? [{ verdict: parsed.data, at: new Date(p.checked_at).getTime() }] : [];
   });
   let state = detection ? disposition(result.verdict, detection, history, Date.now()) : "clear";
-  const check = await supabaseAdmin
-    .from("frame_checks")
-    .insert({
-      camera_id: camera.id,
-      site_id: camera.site_id,
-      organization_id: camera.organization_id,
-      model: result.model,
-      latency_ms: Date.now() - start,
-      cost_estimate: result.cost,
-      raw_json: result.verdict,
-      disposition: state,
-    });
-  if (check.error) throw new Error(check.error.message);
-  const dataPart = frame.split(",")[1];
-  if (!dataPart) throw new Error("Invalid frame");
-  const bytes = Uint8Array.from(atob(dataPart), (c) => c.charCodeAt(0));
-  const path = `${camera.organization_id}/${camera.site_id}/${camera.id}/${crypto.randomUUID()}.jpg`;
-  const uploaded = await supabaseAdmin.storage
-    .from("incident-snapshots")
-    .upload(path, bytes, { contentType: "image/jpeg" });
-  if (uploaded.error) throw new Error(uploaded.error.message);
-  await supabaseAdmin
-    .from("cameras")
-    .update({ last_frame_at: new Date().toISOString(), status: "online", last_snapshot_path: path })
-    .eq("id", camera.id);
-  let incidentId: string | null = null,
-    emailError: string | null = null;
+  await logCheck(supabaseAdmin, camera, {
+    model: result.model,
+    latency_ms: Date.now() - start,
+    cost_estimate: result.cost,
+    raw_json: result.verdict,
+    disposition: state,
+  });
+
+  let incidentId: string | null = null;
+  let emailError: string | null = null;
   if (state === "alert" && detection) {
     const { data: recent } = await supabaseAdmin
       .from("incidents")
@@ -118,9 +212,13 @@ export async function analyzeCamera(
           ? Number(goals[detection.goal] ?? 1)
           : 1;
       const score = riskScore(detection.impact, result.verdict.confidence, weight);
-      const severity =
-        score >= 20 ? "critical" : score >= 12 ? "high" : score >= 6 ? "medium" : "low";
-      const { data: incident, error: ie } = await supabaseAdmin
+      const severity = score >= 20 ? "critical" : score >= 12 ? "high" : score >= 6 ? "medium" : "low";
+      const snapshotPath = `${camera.organization_id}/${camera.site_id}/${camera.id}/${crypto.randomUUID()}.jpg`;
+      const incidentUpload = await supabaseAdmin.storage
+        .from("incident-snapshots")
+        .upload(snapshotPath, bytes, { contentType: "image/jpeg" });
+      if (incidentUpload.error) throw new Error(incidentUpload.error.message);
+      const { data: incident, error: incidentError } = await supabaseAdmin
         .from("incidents")
         .insert({
           organization_id: camera.organization_id,
@@ -133,22 +231,20 @@ export async function analyzeCamera(
           reasoning: result.verdict.reasoning,
           summary: result.verdict.summary,
           recommended_action: result.verdict.recommended_action,
-          snapshot_path: path,
+          snapshot_path: snapshotPath,
           raw_json: result.verdict,
           risk_score: score,
         })
         .select("id")
         .single();
-      if (ie) throw new Error(ie.message);
+      if (incidentError) throw new Error(incidentError.message);
       incidentId = incident?.id ?? null;
-      await supabaseAdmin
-        .from("audit_log")
-        .insert({
-          organization_id: camera.organization_id,
-          user_id: userId,
-          entity_id: incidentId,
-          action: "incident_detected",
-        });
+      await supabaseAdmin.from("audit_log").insert({
+        organization_id: camera.organization_id,
+        user_id: userId,
+        entity_id: incidentId,
+        action: "incident_detected",
+      });
       const { data: policies } = await supabaseAdmin
         .from("alert_policies")
         .select("*")
@@ -156,17 +252,17 @@ export async function analyzeCamera(
         .eq("enabled", true)
         .eq("severity", severity)
         .limit(20);
-      for (const p of policies ?? []) {
+      for (const policy of policies ?? []) {
         if (
-          p.channel !== "email" ||
-          !p.sender ||
-          !p.recipients.length ||
-          (p.site_id && p.site_id !== camera.site_id)
+          policy.channel !== "email" ||
+          !policy.sender ||
+          !policy.recipients.length ||
+          (policy.site_id && policy.site_id !== camera.site_id)
         )
           continue;
         try {
-          const key = process.env["LOVABLE_API_KEY"],
-            resend = process.env["RESEND_API_KEY"];
+          const key = process.env["LOVABLE_API_KEY"];
+          const resend = process.env["RESEND_API_KEY"];
           if (!key || !resend) throw new Error("Email connection unavailable");
           const response = await fetch("https://connector-gateway.lovable.dev/resend/emails", {
             method: "POST",
@@ -176,8 +272,8 @@ export async function analyzeCamera(
               "X-Connection-Api-Key": resend,
             },
             body: JSON.stringify({
-              from: p.sender,
-              to: p.recipients,
+              from: policy.sender,
+              to: policy.recipients,
               subject: `Quickapp Vision: ${severity} incident`,
               text: `${camera.name}\n${result.verdict.summary}\n${result.verdict.recommended_action}`,
             }),

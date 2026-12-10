@@ -94,3 +94,11 @@ export function scheduleActive(schedule: string, date: Date, timezone = "Asia/Ko
 export function cameraBudget(base: number, priority: number) {
   return Math.max(5, Math.round((base * 5) / Math.max(1, Math.min(5, priority))));
 }
+
+export function cameraHealth(lastFrameAt: string | null, samplingIntervalSec: number, now = Date.now()) {
+  if (!lastFrameAt) return "offline";
+  const elapsed = now - new Date(lastFrameAt).getTime();
+  if (elapsed >= 10 * 60 * 1000) return "offline";
+  if (elapsed >= Math.max(30, samplingIntervalSec * 3) * 1000) return "delayed";
+  return "online";
+}

@@ -16,6 +16,8 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
+import { Route as ApiPublicRelayConfigRouteImport } from './routes/api/public/relay-config'
+import { Route as ApiPublicJobsVisionHealthRouteImport } from './routes/api/public/jobs/vision-health'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +54,17 @@ const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
   path: '/api/public/ingest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicRelayConfigRoute = ApiPublicRelayConfigRouteImport.update({
+  id: '/api/public/relay-config',
+  path: '/api/public/relay-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicJobsVisionHealthRoute =
+  ApiPublicJobsVisionHealthRouteImport.update({
+    id: '/api/public/jobs/vision-health',
+    path: '/api/public/jobs/vision-health',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +74,8 @@ export interface FileRoutesByFullPath {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
+  '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +85,8 @@ export interface FileRoutesByTo {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
+  '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +97,8 @@ export interface FileRoutesById {
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
+  '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
+  '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +110,8 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/relay-config'
+    | '/api/public/jobs/vision-health'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +121,8 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/relay-config'
+    | '/api/public/jobs/vision-health'
   id:
     | '__root__'
     | '/'
@@ -109,6 +132,8 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/video-wall'
     | '/api/public/ingest'
+    | '/api/public/relay-config'
+    | '/api/public/jobs/vision-health'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +144,8 @@ export interface RootRouteChildren {
   SitesCamerasRoute: typeof SitesCamerasRoute
   VideoWallRoute: typeof VideoWallRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
+  ApiPublicRelayConfigRoute: typeof ApiPublicRelayConfigRoute
+  ApiPublicJobsVisionHealthRoute: typeof ApiPublicJobsVisionHealthRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +199,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicIngestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/relay-config': {
+      id: '/api/public/relay-config'
+      path: '/api/public/relay-config'
+      fullPath: '/api/public/relay-config'
+      preLoaderRoute: typeof ApiPublicRelayConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/jobs/vision-health': {
+      id: '/api/public/jobs/vision-health'
+      path: '/api/public/jobs/vision-health'
+      fullPath: '/api/public/jobs/vision-health'
+      preLoaderRoute: typeof ApiPublicJobsVisionHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +224,8 @@ const rootRouteChildren: RootRouteChildren = {
   SitesCamerasRoute: SitesCamerasRoute,
   VideoWallRoute: VideoWallRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
+  ApiPublicRelayConfigRoute: ApiPublicRelayConfigRoute,
+  ApiPublicJobsVisionHealthRoute: ApiPublicJobsVisionHealthRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

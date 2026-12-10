@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export class JpegStreamParser {
+  constructor() { this.buffer = Buffer.alloc(0); }
+  push(chunk) {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    const frames = [];
+    while (true) {
+      const start = this.buffer.indexOf(Buffer.from([0xff, 0xd8]));
+      if (start < 0) { this.buffer = Buffer.alloc(0); return frames; }
+      const end = this.buffer.indexOf(Buffer.from([0xff, 0xd9]), start + 2);
+      if (end < 0) { this.buffer = this.buffer.subarray(start); return frames; }
+      frames.push(this.buffer.subarray(start, end + 2));
+      this.buffer = this.buffer.subarray(end + 2);
+    }
+  }
+}
+
+export function minutesInZone(date, timezone) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone, hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(date).split(":");
+  return Number(parts[0]) * 60 + Number(parts[1]);
+}
+
+export function withinMonitoringHours(date, timezone, start = "00:00", end = "23:59") {
+  const [sh = 0, sm = 0] = start.split(":").map(Number);
+  const [eh = 23, em = 59] = end.split(":").map(Number);
+  const minutes = minutesInZone(date, timezone);
+  const from = sh * 60 + sm;
+  const to = eh * 60 + em;
+  return from <= to ? minutes >= from && minutes <= to : minutes >= from || minutes <= to;
+}
+
+export function ffmpegArgs(camera, heartbeatSec = 60) {
+  const interval = Math.max(5, Number(camera.sampling_interval_sec ?? 5));
+  const source = camera.source;
+  const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
+  const filter = `fps=1/${interval},scale=960:-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,${Math.max(15, heartbeatSec)})+gt(scene,0.008)'`;
+  return [
+    "-hide_banner", "-loglevel", "error",
+    ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
+    "-i", source,
+    "-an", "-vf", filter,
+    "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+  ];
+}
+
+function log(value) {
+  console.log(JSON.stringify({ at: new Date().toISOString(), ...value }));
+}
+
+async function readJson(response) {
+  const text = await response.text();
+  try { return JSON.parse(text); } catch { return { error: text.slice(0, 200) }; }
+}
+
+export async function sendFrame(config, camera, jpeg) {
+  if (config.dryRun) {
+    log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length });
+    return { disposition: "dry_run" };
+  }
+  const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/ingest`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
+    body: JSON.stringify({ cameraId: camera.id, capturedAt: new Date().toISOString(), frame: `data:image/jpeg;base64,${jpeg.toString("base64")}` }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const result = await readJson(response);
+  if (!response.ok) throw new Error(result.error ?? `Ingest returned ${response.status}`);
+  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs });
+  return result;
+}
+
+async function remoteConfiguration(config) {
+  if (config.dryRun) return { cameras: [] };
+  const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/relay-config`, {
+    headers: { "x-ingest-secret": config.secret },
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await readJson(response);
+  if (!response.ok) throw new Error(result.error ?? `Configuration returned ${response.status}`);
+  return result;
+}
+
+function validateConfig(config) {
+  if (!config || typeof config !== "object") throw new Error("Settings file must contain JSON");
+  if (!config.dryRun && (!config.endpoint || !/^[a-f0-9]{64}$/.test(config.secret ?? ""))) {
+    throw new Error("Settings need the endpoint and the 64-character site relay key");
+  }
+  if (!Array.isArray(config.cameras) || !config.cameras.length || config.cameras.length > 100) {
+    throw new Error("Settings need between 1 and 100 cameras");
+  }
+  return config;
+}
+
+function startCamera(camera, config, workers) {
+  if (!camera.source) {
+    log({ camera: camera.name, event: "source_missing", message: "Set source in the local settings file; do not send it to the cloud" });
+    return;
+  }
+  const args = ffmpegArgs(camera, config.heartbeatSec);
+  const child = spawn(config.ffmpegPath ?? "ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+  const parser = new JpegStreamParser();
+  let pending = null;
+  let sending = false;
+  let stopped = false;
+  const counts = { day: "", frames: 0 };
+  async function drain() {
+    if (sending) return;
+    sending = true;
+    while (pending) {
+      const frame = pending;
+      pending = null;
+      try { await sendFrame(config, camera, frame); }
+      catch (error) { log({ camera: camera.name, event: "ingest_error", message: error instanceof Error ? error.message : String(error) }); }
+    }
+    sending = false;
+  }
+  child.stdout.on("data", (chunk) => {
+    for (const frame of parser.push(chunk)) {
+      if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
+      const day = new Date().toLocaleDateString("en-CA", { timeZone: config.timezone ?? "Asia/Kolkata" });
+      if (counts.day !== day) { counts.day = day; counts.frames = 0; }
+      if (counts.frames >= Number(camera.daily_check_limit ?? 17280)) {
+        if (counts.frames === Number(camera.daily_check_limit ?? 17280)) log({ camera: camera.name, event: "daily_limit_reached" });
+        counts.frames += 1;
+        continue;
+      }
+      counts.frames += 1;
+      pending = frame;
+      void drain();
+    }
+  });
+  child.stderr.on("data", (chunk) => log({ camera: camera.name, event: "ffmpeg", message: String(chunk).trim().slice(0, 500) }));
+  child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
+  child.on("exit", (code) => {
+    if (stopped) return;
+    log({ camera: camera.name, event: "source_stopped", code });
+    const timer = setTimeout(() => { workers.delete(worker); startCamera(camera, config, workers); }, 5000);
+    timer.unref();
+  });
+  const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); } };
+  workers.add(worker);
+  log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5 });
+}
+
+async function main() {
+  const path = resolve(process.argv[2] ?? "./vision-relay.json");
+  const config = validateConfig(JSON.parse(await readFile(path, "utf8")));
+  config.timezone ??= "Asia/Kolkata";
+  config.heartbeatSec ??= 60;
+  const workers = new Set();
+  let stopping = false;
+  async function startAll() {
+    let remote = { cameras: [] };
+    try { remote = await remoteConfiguration(config); }
+    catch (error) { log({ event: "config_error", message: error instanceof Error ? error.message : String(error) }); }
+    if (remote.timezone) config.timezone = remote.timezone;
+    const remoteById = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
+    for (const local of config.cameras) {
+      const remoteCamera = remoteById.get(local.id);
+      if (!config.dryRun && remote.cameras?.length && !remoteCamera) {
+        log({ camera: local.name, event: "camera_not_authorized" });
+        continue;
+      }
+      startCamera({ ...local, ...remoteCamera, source: local.source, name: local.name }, config, workers);
+    }
+  }
+  await startAll();
+  const refresh = setInterval(async () => {
+    try {
+      const remote = await remoteConfiguration(config);
+      const current = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
+      const changed = config.cameras.some((local) => {
+        const next = current.get(local.id);
+        return next && ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key]));
+      });
+      if (changed) {
+        log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings" });
+        for (const worker of workers) worker.stop();
+        workers.clear();
+        for (const local of config.cameras) Object.assign(local, current.get(local.id) ?? {});
+        await startAll();
+      }
+    } catch (error) { log({ event: "config_refresh_error", message: error instanceof Error ? error.message : String(error) }); }
+  }, Math.max(30, Number(config.configRefreshSec ?? 60)) * 1000);
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(refresh);
+    for (const worker of workers) worker.stop();
+    setTimeout(() => process.exit(0), 500).unref();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  main().catch((error) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
+}

@@ -35,5 +35,6 @@ use the editor.
 - Camera frames are JPEGs downscaled in the browser; durable frame_checks drive temporal confirmation and private image paths are organization/site scoped.
 - Review state changes use a transactional database function with site authorization and audit recording so UI controls cannot bypass access rules.
 - Each content screen is a top-level SSR route inside the shared Quickapp shell; sign-in is inline for mutations rather than redirecting public preview pages.
-- Priority changes scale camera sampling from its base interval; overdue escalation is evaluated only while an authenticated operator monitors the app, avoiding an unapproved scheduled polling job.
-- External ingest credentials are random, stored only as hashes, and bound to a site and camera; raw credentials are returned once to the administrator.
+- Priority changes scale camera sampling from its base interval; overdue escalation and camera health run on authenticated ingest and the managed 5-minute job so monitoring does not depend on an open browser.
+- External ingest credentials are random, stored only as hashes, and returned once to the administrator; site-scoped relay keys cover all cameras at one site while legacy camera-scoped keys remain restricted.
+- The on-site relay is a standalone Node + ffmpeg program under `public/relay/`; only its local settings file contains camera URLs and credentials, while the cloud supplies sampling, monitoring hours and daily caps.

@@ -246,7 +246,7 @@ function WorkspaceSheet({ open, onDone }: { open: boolean; onDone: () => Promise
           <label>
             Industry
             <select value={industry} onChange={(e) => setIndustry(e.target.value)}>
-              {["Manufacturing", "Retail", "Education", "Healthcare", "Logistics"].map((x) => (
+              {["Automotive", "Manufacturing", "Retail", "Education", "Healthcare", "Logistics"].map((x) => (
                 <option key={x}>{x}</option>
               ))}
             </select>

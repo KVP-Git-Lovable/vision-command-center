@@ -1,54 +1,62 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { authenticateRelay } from "@/lib/vision/relay-auth.server";
+
+const payloadSchema = z.object({
+  cameraId: z.uuid(),
+  frame: z
+    .string()
+    .max(5_000_000)
+    .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/),
+  capturedAt: z.iso.datetime().optional(),
+});
+
 export const Route = createFileRoute("/api/public/ingest")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const gateway = await authenticateRelay(
+          supabaseAdmin,
+          request.headers.get("x-ingest-secret"),
+        );
+        if (!gateway) return Response.json({ error: "Unauthorized" }, { status: 401 });
+        await supabaseAdmin
+          .from("edge_gateways")
+          .update({ last_seen_at: new Date().toISOString() })
+          .eq("id", gateway.id);
         try {
-          const secret = request.headers.get("x-ingest-secret");
-          if (!secret || secret.length < 32) return new Response("Unauthorized", { status: 401 });
-          const hash = Array.from(
-            new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret))),
-          )
-            .map((x) => x.toString(16).padStart(2, "0"))
-            .join("");
-          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-          const { data: gateway } = await supabaseAdmin
-            .from("edge_gateways")
-            .select("*")
-            .eq("ingest_secret_hash", hash)
-            .eq("revoked", false)
-            .limit(1)
-            .maybeSingle();
-          if (!gateway) return new Response("Unauthorized", { status: 401 });
-          const payload = z
-            .object({
-              cameraId: z.uuid(),
-              frame: z
-                .string()
-                .max(5_000_000)
-                .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/),
-            })
-            .parse(await request.json());
-          const { data: camera } = await supabaseAdmin
+          const payload = payloadSchema.parse(await request.json());
+          let query = supabaseAdmin
             .from("cameras")
             .select("id")
             .eq("id", payload.cameraId)
-            .eq("gateway_id", gateway.id)
             .eq("organization_id", gateway.organization_id)
-            .eq("site_id", gateway.site_id)
-            .single();
-          if (!camera) return new Response("Camera not assigned to gateway", { status: 403 });
+            .eq("site_id", gateway.site_id);
+          if (gateway.key_scope === "camera") query = query.eq("gateway_id", gateway.id);
+          const { data: camera } = await query.maybeSingle();
+          if (!camera) {
+            const reason = "Camera is not part of this relay site";
+            await supabaseAdmin
+              .from("edge_gateways")
+              .update({ last_rejection_reason: reason })
+              .eq("id", gateway.id);
+            return Response.json({ error: reason }, { status: 403 });
+          }
           const { analyzeCamera } = await import("@/lib/vision/analysis.server");
           const result = await analyzeCamera(supabaseAdmin, payload.cameraId, payload.frame, null);
           await supabaseAdmin
             .from("edge_gateways")
-            .update({ last_seen_at: new Date().toISOString() })
+            .update({ last_rejection_reason: null })
             .eq("id", gateway.id);
+          await supabaseAdmin.rpc("vision_escalate_all_due");
           return Response.json(result);
         } catch (error) {
-          console.error(error);
-          return Response.json({ error: "Frame could not be analyzed" }, { status: 400 });
+          if (error instanceof z.ZodError) {
+            return Response.json({ error: "Invalid camera frame" }, { status: 400 });
+          }
+          console.error("Relay frame analysis", error instanceof Error ? error.message : error);
+          return Response.json({ error: "Frame could not be analyzed" }, { status: 502 });
         }
       },
     },

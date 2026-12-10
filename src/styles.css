@@ -274,6 +274,9 @@ label textarea {
 .status-dot.offline {
   background: var(--muted-foreground);
 }
+.status-dot.delayed {
+  background: var(--warning);
+}
 .camera-image {
   aspect-ratio: 16/9;
   object-fit: cover;
