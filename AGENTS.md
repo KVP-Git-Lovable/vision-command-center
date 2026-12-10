@@ -38,3 +38,4 @@ use the editor.
 - Priority changes scale camera sampling from its base interval; overdue escalation and camera health run on authenticated ingest and the managed 5-minute job so monitoring does not depend on an open browser.
 - External ingest credentials are random, stored only as hashes, and returned once to the administrator; site-scoped relay keys cover all cameras at one site while legacy camera-scoped keys remain restricted.
 - The on-site relay is a standalone Node + ffmpeg program under `public/relay/`; only its local settings file contains camera URLs and credentials, while the cloud supplies sampling, monitoring hours and daily caps.
+- Relay directory URLs `/public/relay` and `/relay` redirect to Sites & Cameras; downloadable files remain at `/relay/<filename>` because public assets are served from the site root.

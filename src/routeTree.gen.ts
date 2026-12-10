@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
 import { Route as IncidentsRouteImport } from './routes/incidents'
+import { Route as RelayRouteImport } from './routes/relay'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
+import { Route as PublicRelayRouteImport } from './routes/public/relay'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
 import { Route as ApiPublicRelayConfigRouteImport } from './routes/api/public/relay-config'
 import { Route as ApiPublicJobsVisionHealthRouteImport } from './routes/api/public/jobs/vision-health'
@@ -34,6 +36,11 @@ const IncidentsRoute = IncidentsRouteImport.update({
   path: '/incidents',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RelayRoute = RelayRouteImport.update({
+  id: '/relay',
+  path: '/relay',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -47,6 +54,11 @@ const SitesCamerasRoute = SitesCamerasRouteImport.update({
 const VideoWallRoute = VideoWallRouteImport.update({
   id: '/video-wall',
   path: '/video-wall',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PublicRelayRoute = PublicRelayRouteImport.update({
+  id: '/public/relay',
+  path: '/public/relay',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
@@ -70,9 +82,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
+  '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
@@ -81,9 +95,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
+  '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
@@ -93,9 +109,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
   '/video-wall': typeof VideoWallRoute
+  '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/jobs/vision-health': typeof ApiPublicJobsVisionHealthRoute
@@ -106,9 +124,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/relay'
     | '/reset-password'
     | '/sites-cameras'
     | '/video-wall'
+    | '/public/relay'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/jobs/vision-health'
@@ -117,9 +137,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/relay'
     | '/reset-password'
     | '/sites-cameras'
     | '/video-wall'
+    | '/public/relay'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/jobs/vision-health'
@@ -128,9 +150,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/relay'
     | '/reset-password'
     | '/sites-cameras'
     | '/video-wall'
+    | '/public/relay'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/jobs/vision-health'
@@ -140,9 +164,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DetectionStudioRoute: typeof DetectionStudioRoute
   IncidentsRoute: typeof IncidentsRoute
+  RelayRoute: typeof RelayRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitesCamerasRoute: typeof SitesCamerasRoute
   VideoWallRoute: typeof VideoWallRoute
+  PublicRelayRoute: typeof PublicRelayRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
   ApiPublicRelayConfigRoute: typeof ApiPublicRelayConfigRoute
   ApiPublicJobsVisionHealthRoute: typeof ApiPublicJobsVisionHealthRoute
@@ -171,6 +197,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IncidentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/relay': {
+      id: '/relay'
+      path: '/relay'
+      fullPath: '/relay'
+      preLoaderRoute: typeof RelayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -190,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/video-wall'
       fullPath: '/video-wall'
       preLoaderRoute: typeof VideoWallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/public/relay': {
+      id: '/public/relay'
+      path: '/public/relay'
+      fullPath: '/public/relay'
+      preLoaderRoute: typeof PublicRelayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/ingest': {
@@ -220,9 +260,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DetectionStudioRoute: DetectionStudioRoute,
   IncidentsRoute: IncidentsRoute,
+  RelayRoute: RelayRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SitesCamerasRoute: SitesCamerasRoute,
   VideoWallRoute: VideoWallRoute,
+  PublicRelayRoute: PublicRelayRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
   ApiPublicRelayConfigRoute: ApiPublicRelayConfigRoute,
   ApiPublicJobsVisionHealthRoute: ApiPublicJobsVisionHealthRoute,
