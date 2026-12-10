@@ -5,7 +5,7 @@
 All of these hold on the customer's own workspace, with their real cameras:
 
 1. All 10 cameras are checked automatically for 7 days in a row with nobody keeping the app open, and each camera completes at least 95% of its planned checks.
-2. A confirmed incident reaches the right person outside the app within 2 minutes, and an unreviewed critical incident is escalated to the next person on time.
+2. A visible problem is confirmed and shown in Command Center within about 15 seconds; a confirmed incident reaches the right person by email within 2 minutes, and an unreviewed critical incident is escalated to the next person on time.
 3. A camera that stops sending pictures is flagged within 10 minutes.
 4. The safety lead receives a daily report without asking for it, and can export incidents for any date range.
 5. For each live detection, at most 1 in 5 alerts is marked a false alarm by reviewers over the final week.
@@ -34,7 +34,7 @@ Each phase ends with a check that must pass before the next starts.
 - Verify: roadmap shows the goal, the seven checks and the phase list.
 
 ### Phase 1 — Set up for an automotive plant and connect the real cameras
-- An Automotive industry pack in Detection Studio (today's packs are Manufacturing, Retail, Education, Healthcare and Logistics): starter goals and ready-made detections for missing helmet, vest or eye protection on the line; a person inside a robot cell or press area; people walking in forklift and vehicle lanes; fire or smoke in paint, weld and battery areas; blocked exits and aisles. The customer's workspace starts from this pack.
+- An Automotive industry pack in Detection Studio (today's packs are Manufacturing, Retail, Education, Healthcare and Logistics): starter goals and ready-made detections for the four pilot use cases — missing helmet or vest on the line; entry into a restricted robot cell, press area or vehicle lane; fire or smoke in paint, weld and battery areas; and a blocked exit or left object. The customer's workspace starts from this pack, with only these four detections enabled for the pilot.
 - A small on-site program ("Vision Relay") the customer runs on one always-on computer at the plant. It reads pictures from the cameras or recorder on the local network and sends one picture per camera at the agreed pace. Camera passwords and addresses stay in a file on that computer and never reach the cloud.
 - One access key per site covering all its cameras, with rotate and revoke.
 - A "Connect cameras" guide in Sites & Cameras: add 10 cameras in one go, download the relay with its settings file, and watch each camera turn green as its first picture arrives.
@@ -43,15 +43,15 @@ Each phase ends with a check that must pass before the next starts.
 - Verify: run the relay against 10 recorded automotive plant clips standing in for cameras for one hour; all 10 show online, checks appear for each, and stopping one clip turns that camera offline within 10 minutes. Then repeat on site with the real cameras.
 
 ### Phase 2 — Run round the clock at a sensible cost
-- The relay skips pictures where nothing has changed, and still sends one at a fixed slow pace so fire, smoke and left objects are not missed.
+- Pilot cameras capture every 5 seconds during monitoring hours. The relay skips full analysis where nothing has changed, and still sends one at a fixed slow pace so fire, smoke, blocked exits and left objects are not missed.
 - Monitoring hours per camera, and a daily check limit per camera with a warning before it is reached.
-- A quick low-cost first look at each picture, with the full analysis only when something may be wrong. Accuracy of this two-step check is measured in Phase 5 before it is trusted for live alerts.
+- A quick low-cost first look at each captured picture, with the full analysis only when something may be wrong. The 5-second capture cadence and required 2-of-3 confirmation are designed and measured together to meet the 15-second notice target. Accuracy of this two-step check is measured in Phase 5 before it is trusted for live alerts.
 - Smaller pictures sent to the AI, and real cost recorded per check instead of an estimate.
 - Keep only incident pictures and the latest picture per camera; clear the rest daily.
 - Late-review escalation and offline-camera checks move to the server so they work with the app closed. Escalation is checked whenever a picture arrives; a background check every 5 minutes (288 runs a day) covers the case where the whole site goes silent.
 - One automatic retry when the AI fails, and a visible count of failed checks per camera.
 - A cost panel on Command Center: checks and spend today, per camera, against the budget.
-- Verify: a 24-hour unattended run with the 10 recorded clips; 95% of planned checks complete, spend matches the panel, and an escalation fires with no browser open.
+- Verify: a 24-hour unattended run with the 10 recorded clips; 95% of planned checks complete, a staged incident is confirmed and visible in Command Center within about 15 seconds, spend matches the panel, and an escalation fires with no browser open.
 
 ### Phase 3 — Alerts people actually receive
 - Switch on email alerts from a verified sender, with the snapshot, camera, what was seen, the recommended action and a link straight to the incident on a phone.
@@ -59,7 +59,6 @@ Each phase ends with a check that must pass before the next starts.
 - No repeats: one alert per ongoing situation per camera, with a reminder only if it continues.
 - Camera-offline and relay-offline alerts to the administrator.
 - A "Send test alert" button and a delivery log showing sent, failed and why.
-- A second channel (WhatsApp or SMS) only if chosen in the questions.
 - Verify: a staged incident produces an email in a real inbox within 2 minutes, a second identical frame produces no second email, an unreviewed critical incident reaches the second person, and a failed send appears in the log.
 
 ### Phase 4 — Reporting
@@ -80,10 +79,10 @@ Each phase ends with a check that must pass before the next starts.
 
 ## Product decisions
 
-Asked in chat; the plan uses these until answered:
-- Alerts outside the app: email only.
-- How quickly a problem must be noticed: within about a minute.
-- Pilot detections: missing helmet or vest, entry into a restricted area (including robot cells and vehicle lanes), fire or smoke.
+Answered on 10 Dec 2026:
+- Alerts outside the app: email only; no WhatsApp or SMS in the pilot.
+- A problem on camera must be noticed within about 15 seconds.
+- Pilot detections: missing helmet or vest; entry into a restricted area (including robot cells and vehicle lanes); fire or smoke; and a blocked exit or left object.
 - Pilot length: 2 weeks (one quiet week, one live week).
 
 Decided without asking: false alarm bar of 1 in 5, 95% completed checks, 10-minute offline flag, daily report by email plus spreadsheet export.
