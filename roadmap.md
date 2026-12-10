@@ -12,7 +12,7 @@
 
 ## Phases
 - [x] Phase 0 — Record the automotive pilot goal, done-when checks and phased roadmap.
-- [ ] Phase 1 — Automotive pack, on-site Vision Relay, site-level keys with rotate/revoke, 10-camera setup, remote configuration and camera health are built. Signed-in setup, 10-source relay, private images and key security verified; the one-hour recorded run and on-site verification remain open.
+- [ ] Phase 1 — Automotive pack, on-site Vision Relay, site-level keys with rotate/revoke, 10-camera setup, remote configuration and camera health are built. The one-hour connection-only run completed on 10 industrial stock clips with 6,533 accepted/stored checks and no in-window relay errors; stopped-camera Offline display verified at ten minutes. Still open: correct the 30-second Delayed threshold versus 60-second static-scene heartbeat, repeat with actual automotive recordings, and verify on site with real cameras. See phase-1-relay-test.md for results and limitations.
 - [ ] Phase 2 — Add 5-second capture, change skipping with safety heartbeat, monitoring hours and daily caps, two-step analysis with 2-of-3 confirmation, real cost tracking, private-frame retention, unattended escalation/offline checks, retry and the cost panel. Verify during a 24-hour unattended 10-camera run.
 - [ ] Phase 3 — Verify email-only incident, escalation and offline alerts with recipient rules, ongoing-incident dedupe, test alerts and delivery outcomes. Blocked on the customer's sender domain and recipient addresses.
 - [ ] Phase 4 — Add Reports, daily and weekly email summaries, spreadsheet export and printable summaries; reconcile totals with stored incidents.
