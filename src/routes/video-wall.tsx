@@ -93,7 +93,7 @@ function VideoWall() {
       <div
         className={`grid gap-4 ${grid === 1 ? "grid-cols-1" : grid === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}
       >
-        {data?.cameras.slice(0, grid === 1 ? 1 : 9).map((c) => (
+        {data?.cameras.slice(0, grid === 1 ? 1 : 12).map((c) => (
           <article key={c.id} className="panel overflow-hidden">
             <div
               className="relative cursor-pointer"
