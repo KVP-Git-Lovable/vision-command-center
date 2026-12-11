@@ -39,3 +39,4 @@ use the editor.
 - External ingest credentials are random, stored only as hashes, and returned once to the administrator; site-scoped relay keys cover all cameras at one site while legacy camera-scoped keys remain restricted.
 - The on-site relay is a standalone Node + ffmpeg program under `public/relay/`; only its local settings file contains camera URLs and credentials, while the cloud supplies sampling, monitoring hours and daily caps.
 - Relay directory URLs `/public/relay` and `/relay` redirect to Sites & Cameras; downloadable files remain at `/relay/<filename>` because public assets are served from the site root.
+- Paid AI use is gated per picture by the workspace's daily budget (hard stop) and an even per-camera pace; a quick first look precedes full analysis, and counts and spend accumulate in `camera_daily_usage` through service-only database functions so the cost panel and limits never scan `frame_checks`.

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { CameraImage, Severity, useWorkspace, age } from "@/components/vision/shared";
 import { IncidentDrawer, quickReview, type Incident } from "@/components/vision/incident-drawer";
 import { useVisionAuth } from "@/components/vision/auth";
+import { CostPanel } from "@/components/vision/cost-panel";
 import { useQueryClient } from "@tanstack/react-query";
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -124,6 +125,7 @@ function CommandCenter() {
           );
         })}
       </section>
+      <CostPanel data={data} />
       <div className="grid gap-7 xl:grid-cols-[1.85fr_1fr]">
         <section className="panel overflow-hidden">
           <div className="flex items-center justify-between border-b p-5">

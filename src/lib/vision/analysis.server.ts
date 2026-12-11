@@ -1,7 +1,19 @@
 import type { supabase } from "@/integrations/supabase/client";
 import type { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
-import { compilePrompt, disposition, riskScore, scheduleActive, verdictSchema } from "./rules";
+import { z } from "zod";
+import {
+  FIRST_LOOK_COST,
+  FULL_CHECK_COST,
+  aiGate,
+  compileFirstLook,
+  compilePrompt,
+  disposition,
+  riskScore,
+  scheduleActive,
+  verdictSchema,
+  windowFraction,
+} from "./rules";
 import { lovableVision } from "./model.server";
 
 type Camera = Database["public"]["Tables"]["cameras"]["Row"];
@@ -38,6 +50,7 @@ async function logCheck(
     cost_estimate?: number | null;
     raw_json?: NonNullable<import("@/integrations/supabase/types").Json>;
     disposition: string;
+    stage?: "first_look" | "full";
   },
 ) {
   const { error } = await admin.from("frame_checks").insert({
@@ -45,6 +58,31 @@ async function logCheck(
     site_id: camera.site_id,
     organization_id: camera.organization_id,
     ...values,
+  });
+  if (error) throw new Error(error.message);
+}
+
+const usageSchema = z.object({
+  budget: z.coerce.number(),
+  frames: z.coerce.number(),
+  camera_cost: z.coerce.number(),
+  org_cost: z.coerce.number(),
+  cameras: z.coerce.number(),
+});
+
+async function recordUsage(
+  admin: typeof supabaseAdmin,
+  cameraId: string,
+  values: { first?: number; full?: number; held?: number; failed?: number; cost?: number },
+) {
+  const { error } = await admin.rpc("vision_record_usage", {
+    p_camera: cameraId,
+    p_frames: 1,
+    p_first: values.first ?? 0,
+    p_full: values.full ?? 0,
+    p_held: values.held ?? 0,
+    p_failed: values.failed ?? 0,
+    p_cost: values.cost ?? 0,
   });
   if (error) throw new Error(error.message);
 }
@@ -100,15 +138,15 @@ export async function analyzeCamera(
       disposition: "outside_schedule",
       raw_json: { message },
     });
+    await recordUsage(supabaseAdmin, camera.id, {});
     return clearResult("outside_schedule", start, message);
   }
-  const { count: checksToday, error: countError } = await supabaseAdmin
-    .from("frame_checks")
-    .select("id", { count: "exact", head: true })
-    .eq("camera_id", camera.id)
-    .gte("checked_at", new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
-  if (countError) throw new Error(countError.message);
-  if ((checksToday ?? 0) >= camera.daily_check_limit) {
+  const { data: usageRaw, error: usageError } = await supabaseAdmin.rpc("vision_usage_today", {
+    p_camera: camera.id,
+  });
+  if (usageError) throw new Error(usageError.message);
+  const usage = usageSchema.parse(usageRaw);
+  if (usage.frames >= camera.daily_check_limit) {
     const message = "Daily camera check limit reached";
     return clearResult("daily_limit", start, message);
   }
@@ -122,6 +160,7 @@ export async function analyzeCamera(
       disposition: "unconfigured",
       raw_json: { message },
     });
+    await recordUsage(supabaseAdmin, camera.id, {});
     return clearResult("unconfigured", start, message);
   }
   const { data: rows } = await client
@@ -139,7 +178,77 @@ export async function analyzeCamera(
       disposition: "outside_schedule",
       raw_json: { message },
     });
+    await recordUsage(supabaseAdmin, camera.id, {});
     return clearResult("outside_schedule", start, message);
+  }
+
+  // Budget gate: a suspected incident awaiting confirmation and a person's own
+  // manual check skip the pacing, never the daily stop.
+  const manual = userId !== null;
+  const { data: lastCheck } = await supabaseAdmin
+    .from("frame_checks")
+    .select("disposition,checked_at")
+    .eq("camera_id", camera.id)
+    .order("checked_at", { ascending: false })
+    .limit(1);
+  const last = lastCheck?.[0];
+  const confirming =
+    last?.disposition === "pending" && Date.now() - new Date(last.checked_at).getTime() < 120_000;
+  const skipFirstLook = manual || confirming;
+  const gate = aiGate({
+    budget: usage.budget,
+    cameras: usage.cameras,
+    orgSpend: usage.org_cost,
+    cameraSpend: usage.camera_cost,
+    windowFraction: windowFraction(camera.monitoring_start, camera.monitoring_end, new Date(), timezone),
+    nextCost: skipFirstLook ? FULL_CHECK_COST : FIRST_LOOK_COST,
+    priority: skipFirstLook,
+  });
+  if (gate !== "ok") {
+    await recordUsage(supabaseAdmin, camera.id, { held: 1 });
+    return clearResult(
+      gate,
+      start,
+      gate === "budget_reached"
+        ? "Daily AI budget reached; AI checks resume tomorrow"
+        : "Picture received; next AI check is paced to stay within the daily budget",
+    );
+  }
+
+  let firstLookCost = 0;
+  if (!skipFirstLook) {
+    let look: Awaited<ReturnType<typeof lovableVision.firstLook>>;
+    try {
+      look = await lovableVision.firstLook(compileFirstLook(detections, camera.zone_notes), frame);
+    } catch (error) {
+      await logCheck(supabaseAdmin, camera, {
+        model: "openai/gpt-6-astra",
+        latency_ms: Date.now() - start,
+        cost_estimate: null,
+        disposition: "model_error",
+        stage: "first_look",
+        raw_json: { error: "Vision first look failed" },
+      });
+      await recordUsage(supabaseAdmin, camera.id, { failed: 1 });
+      throw error;
+    }
+    firstLookCost = look.cost ?? FIRST_LOOK_COST;
+    if (!look.suspicious) {
+      await logCheck(supabaseAdmin, camera, {
+        model: look.model,
+        latency_ms: Date.now() - start,
+        cost_estimate: firstLookCost,
+        disposition: "clear",
+        stage: "first_look",
+        raw_json: { first_look: look.reason },
+      });
+      await recordUsage(supabaseAdmin, camera.id, { first: 1, cost: firstLookCost });
+      return {
+        ...clearResult("clear", start, look.reason),
+        model: look.model,
+        cost: firstLookCost,
+      };
+    }
   }
 
   let baseline: string | undefined;
@@ -164,6 +273,11 @@ export async function analyzeCamera(
       disposition: "model_error",
       raw_json: { error: "Vision analysis failed" },
     });
+    await recordUsage(supabaseAdmin, camera.id, {
+      failed: 1,
+      first: firstLookCost ? 1 : 0,
+      cost: firstLookCost,
+    });
     throw error;
   }
   const detection = detections.find((d) => d.id === result.verdict.matched_detection);
@@ -182,9 +296,14 @@ export async function analyzeCamera(
   await logCheck(supabaseAdmin, camera, {
     model: result.model,
     latency_ms: Date.now() - start,
-    cost_estimate: result.cost,
+    cost_estimate: (result.cost ?? FULL_CHECK_COST) + firstLookCost,
     raw_json: result.verdict,
     disposition: state,
+  });
+  await recordUsage(supabaseAdmin, camera.id, {
+    full: 1,
+    first: firstLookCost ? 1 : 0,
+    cost: (result.cost ?? FULL_CHECK_COST) + firstLookCost,
   });
 
   let incidentId: string | null = null;
