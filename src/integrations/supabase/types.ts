@@ -111,6 +111,71 @@ export type Database = {
           },
         ]
       }
+      camera_daily_usage: {
+        Row: {
+          ai_cost: number
+          camera_id: string
+          failed_checks: number
+          first_looks: number
+          frames_received: number
+          full_checks: number
+          held_frames: number
+          organization_id: string
+          site_id: string
+          updated_at: string
+          usage_day: string
+        }
+        ComputedFields: never
+        Insert: {
+          ai_cost?: number
+          camera_id: string
+          failed_checks?: number
+          first_looks?: number
+          frames_received?: number
+          full_checks?: number
+          held_frames?: number
+          organization_id: string
+          site_id: string
+          updated_at?: string
+          usage_day: string
+        }
+        Update: {
+          ai_cost?: number
+          camera_id?: string
+          failed_checks?: number
+          first_looks?: number
+          frames_received?: number
+          full_checks?: number
+          held_frames?: number
+          organization_id?: string
+          site_id?: string
+          updated_at?: string
+          usage_day?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "camera_daily_usage_camera_id_fkey"
+            columns: ["camera_id"]
+            isOneToOne: false
+            referencedRelation: "cameras"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "camera_daily_usage_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "camera_daily_usage_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: false
+            referencedRelation: "sites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       camera_detections: {
         Row: {
           camera_id: string
@@ -393,6 +458,7 @@ export type Database = {
           organization_id: string
           raw_json: NonNullable<Json>
           site_id: string
+          stage: string
         }
         ComputedFields: never
         Insert: {
@@ -406,6 +472,7 @@ export type Database = {
           organization_id: string
           raw_json?: NonNullable<Json>
           site_id: string
+          stage?: string
         }
         Update: {
           camera_id?: string
@@ -418,6 +485,7 @@ export type Database = {
           organization_id?: string
           raw_json?: NonNullable<Json>
           site_id?: string
+          stage?: string
         }
         Relationships: [
           {
@@ -646,6 +714,7 @@ export type Database = {
       organizations: {
         Row: {
           created_at: string
+          daily_ai_budget: number
           id: string
           industry: string
           is_demo: boolean
@@ -655,6 +724,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          daily_ai_budget?: number
           id?: string
           industry?: string
           is_demo?: boolean
@@ -663,6 +733,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          daily_ai_budget?: number
           id?: string
           industry?: string
           is_demo?: boolean
@@ -818,6 +889,18 @@ export type Database = {
       }
       vision_escalate_due: { Args: { _org: string }; Returns: number }
       vision_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }
+      vision_record_usage: {
+        Args: {
+          p_camera: string
+          p_cost: number
+          p_failed: number
+          p_first: number
+          p_frames: number
+          p_full: number
+          p_held: number
+        }
+        Returns: undefined
+      }
       vision_refresh_camera_health: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -835,6 +918,7 @@ export type Database = {
         Args: { org: string; site: string }
         Returns: boolean
       }
+      vision_usage_today: { Args: { p_camera: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "safety_lead" | "operator" | "site_manager"
