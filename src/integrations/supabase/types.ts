@@ -156,11 +156,14 @@ export type Database = {
         Row: {
           baseline_path: string | null
           brand: string
+          daily_check_limit: number
           demo_image: string | null
           gateway_id: string | null
           id: string
           last_frame_at: string | null
           last_snapshot_path: string | null
+          monitoring_end: string
+          monitoring_start: string
           name: string
           organization_id: string
           sampling_interval_sec: number
@@ -173,11 +176,14 @@ export type Database = {
         Insert: {
           baseline_path?: string | null
           brand?: string
+          daily_check_limit?: number
           demo_image?: string | null
           gateway_id?: string | null
           id?: string
           last_frame_at?: string | null
           last_snapshot_path?: string | null
+          monitoring_end?: string
+          monitoring_start?: string
           name: string
           organization_id: string
           sampling_interval_sec?: number
@@ -189,11 +195,14 @@ export type Database = {
         Update: {
           baseline_path?: string | null
           brand?: string
+          daily_check_limit?: number
           demo_image?: string | null
           gateway_id?: string | null
           id?: string
           last_frame_at?: string | null
           last_snapshot_path?: string | null
+          monitoring_end?: string
+          monitoring_start?: string
           name?: string
           organization_id?: string
           sampling_interval_sec?: number
@@ -324,6 +333,8 @@ export type Database = {
         Row: {
           id: string
           ingest_secret_hash: string
+          key_scope: string
+          last_rejection_reason: string | null
           last_seen_at: string | null
           name: string
           organization_id: string
@@ -334,6 +345,8 @@ export type Database = {
         Insert: {
           id?: string
           ingest_secret_hash: string
+          key_scope?: string
+          last_rejection_reason?: string | null
           last_seen_at?: string | null
           name: string
           organization_id: string
@@ -343,6 +356,8 @@ export type Database = {
         Update: {
           id?: string
           ingest_secret_hash?: string
+          key_scope?: string
+          last_rejection_reason?: string | null
           last_seen_at?: string | null
           name?: string
           organization_id?: string
@@ -797,8 +812,16 @@ export type Database = {
         Args: { industry_name: string; workspace_name: string }
         Returns: string
       }
+      vision_escalate_all_due: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       vision_escalate_due: { Args: { _org: string }; Returns: number }
       vision_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }
+      vision_refresh_camera_health: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       vision_review_incident: {
         Args: {
           _action: string

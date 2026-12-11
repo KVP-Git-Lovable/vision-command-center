@@ -36,6 +36,20 @@
       "when": 1796439942350,
       "tag": "0004_vision_priority_escalation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796867820597,
+      "tag": "0005_automotive_site_relay",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796867856274,
+      "tag": "0006_automotive_workspace_and_camera_health",
+      "breakpoints": true
     }
   ]
 }

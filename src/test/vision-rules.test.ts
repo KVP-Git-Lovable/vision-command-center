@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { disposition, riskScore, scheduleActive, type Verdict } from "@/lib/vision/rules";
+import { cameraHealth, disposition, riskScore, scheduleActive, type Verdict } from "@/lib/vision/rules";
 const verdict: Verdict = {
   reasoning: "No helmet visible",
   incident_detected: true,
@@ -58,6 +58,14 @@ describe("Vision framework requirements", () => {
     expect(scheduleActive("08:00-18:00", new Date("2026-12-05T04:00:00Z"))).toBe(true);
     expect(scheduleActive("08:00-18:00", new Date("2026-12-05T18:00:00Z"))).toBe(false);
   });
+});
+
+describe('Camera connection health',()=>{
+ const now=new Date('2026-12-10T12:00:00Z').getTime();
+ it('marks a camera with no frames offline',()=>expect(cameraHealth(null,5,now)).toBe('offline'));
+ it('keeps a camera online inside three sampling intervals',()=>expect(cameraHealth(new Date(now-14999).toISOString(),5,now)).toBe('online'));
+ it('marks a camera delayed before the offline cutoff',()=>expect(cameraHealth(new Date(now-30000).toISOString(),5,now)).toBe('delayed'));
+ it('flags a stopped camera offline at exactly 10 minutes',()=>expect(cameraHealth(new Date(now-600000).toISOString(),5,now)).toBe('offline'));
 });
 
 describe('Priority camera budget',()=>{

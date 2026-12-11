@@ -1,10 +1,32 @@
-# Quickapp Vision MVP
-- [x] Quickapp design, five screens, mobile incident review, installable PWA.
-- [x] Organization/site-scoped accounts, roles, private storage, seeded industry/demo data.
-- [x] Detection framework, priorities, prompt compiler, shadow/live calibration and assignment.
-- [x] Webcam/image/video analysis, baseline, temporal confirmation, risk scoring and cost log.
-- [x] Incident review, Copilot filters, audit trail and realtime alerts.
-- [x] Sites/cameras CRUD, profiles, team roles, one-time ingest credentials.
-- [x] Real AI checks, no-incident path, webcam, video upload, saved review, mobile and ingest verification; 13 passing tests.
-- [x] Priority-weighted escalation while an operator monitors the app.
-- [ ] Activate and verify Resend delivery — waiting for the user's verified sender and recipient addresses. Connection and email policy are ready; disabled until configured.
+# Goal: pilot-ready for one automotive company with 10 real cameras
+
+## Done when
+- [ ] All 10 cameras run automatically for 7 consecutive days with no app open, completing at least 95% of planned checks per camera.
+- [ ] A visible problem is confirmed and shown in Command Center within about 15 seconds; email reaches the right person within 2 minutes, with on-time escalation for unreviewed critical incidents.
+- [ ] A camera that stops sending pictures is flagged within 10 minutes.
+- [ ] The safety lead receives an automatic daily report and can export incidents for any date range.
+- [ ] For each live detection, reviewers mark no more than 1 in 5 alerts as false alarms over the final week.
+- [ ] Daily running cost is shown in the app and remains within the agreed budget.
+- [ ] The customer's team uses its own workspace, sees only its own data, and has no sample data.
+- [ ] The Pilot readiness scorecard derives all seven checks from real data.
+
+## Phases
+- [x] Phase 0 — Record the automotive pilot goal, done-when checks and phased roadmap.
+- [ ] Phase 1 — Automotive pack, on-site Vision Relay, site-level keys with rotate/revoke, 10-camera setup, remote configuration and camera health are built. The one-hour connection-only run completed on 10 industrial stock clips with 6,533 accepted/stored checks and no in-window relay errors; stopped-camera Offline display verified at ten minutes. Still open: correct the 30-second Delayed threshold versus 60-second static-scene heartbeat, repeat with actual automotive recordings, and verify on site with real cameras. See phase-1-relay-test.md for results and limitations.
+- [ ] Phase 2 — Add 5-second capture, change skipping with safety heartbeat, monitoring hours and daily caps, two-step analysis with 2-of-3 confirmation, real cost tracking, private-frame retention, unattended escalation/offline checks, retry and the cost panel. Verify during a 24-hour unattended 10-camera run.
+- [ ] Phase 3 — Verify email-only incident, escalation and offline alerts with recipient rules, ongoing-incident dedupe, test alerts and delivery outcomes. Blocked on the customer's sender domain and recipient addresses.
+- [ ] Phase 4 — Add Reports, daily and weekly email summaries, spreadsheet export and printable summaries; reconcile totals with stored incidents.
+- [ ] Phase 5 — Configure real zones/baselines, run one quiet week and one live week, build known-answer regression checks and go-live gates, prepare the customer workspace and team, review security, publish and verify the readiness scorecard for the final 7 days.
+
+## Product decisions
+- Pilot scope: missing helmet or vest; restricted-area entry; fire or smoke; blocked exit or left object.
+- Notice target: about 15 seconds. Alert channel: email only. Pilot duration: 2 weeks.
+- Chosen targets: 95% completed checks, 10-minute offline flag, false-alarm bar 1 in 5, daily email plus spreadsheet export.
+
+## Completed MVP foundation
+- [x] Quickapp design, five screens, mobile incident review and installable PWA.
+- [x] Organization/site-scoped accounts, profiles, separate roles, private storage and seeded industry/demo data.
+- [x] Detection framework, priorities, prompt compiler, shadow/live calibration and camera assignment.
+- [x] Webcam/image/video analysis, baseline, temporal confirmation, risk scoring and cost logging.
+- [x] Incident review, Copilot filters, audit trail and realtime in-app alerts.
+- [x] Real AI checks, no-incident path, saved review, mobile and ingest verification; 13 passing tests.

@@ -4,6 +4,7 @@ import {
   Plus,
   Shield,
   Factory,
+  CarFront,
   ShoppingBag,
   GraduationCap,
   HeartPulse,
@@ -22,6 +23,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { draftDetection } from "@/lib/vision/functions";
+import { applyIndustryPack } from "@/lib/vision/relay.functions";
 import { toast } from "sonner";
 import type { Detection } from "@/lib/vision/rules";
 const goals = ["safety", "security", "operations", "compliance", "customer_experience"];
@@ -50,6 +52,8 @@ function Studio() {
     auth = useVisionAuth(),
     qc = useQueryClient(),
     [industry, setIndustry] = useState("manufacturing"),
+    [packSite, setPackSite] = useState(""),
+    [applying, setApplying] = useState(false),
     [open, setOpen] = useState(false),
     [editing, setEditing] = useState<Detection | null>(null),
     [template, setTemplate] = useState<{
@@ -57,7 +61,8 @@ function Studio() {
       primitive: string;
       goal: string;
       impact: number;
-    } | null>(null);
+    } | null>(null),
+    applyPack = useServerFn(applyIndustryPack);
   const canManage = auth.role === "admin" || auth.role === "safety_lead";
   function edit(d: Detection | null) {
     if (!auth.user) {
@@ -121,11 +126,12 @@ function Studio() {
       <div className="mb-7 grid gap-7 xl:grid-cols-[1.85fr_1fr]">
         <section>
           <h2 className="mb-4 text-sm">Industry packs</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {data?.packs.map((p) => {
               const Icon =
                 (
                   {
+                    automotive: CarFront,
                     manufacturing: Factory,
                     retail: ShoppingBag,
                     education: GraduationCap,
@@ -175,6 +181,28 @@ function Studio() {
               );
             })}
           </div>
+          {templates.length > 0 && (
+            <div className="panel mt-4 flex flex-wrap items-end gap-3 p-4">
+              <div className="min-w-52 flex-1">
+                <p className="text-xs font-semibold">Apply {pack?.name} pack</p>
+                <p className="mt-1 text-[10px] leading-4 text-muted-foreground">Add missing templates in shadow mode and assign the pack to every camera at one site.</p>
+              </div>
+              <select aria-label="Pack destination site" value={packSite} onChange={(e) => setPackSite(e.target.value)} className="min-w-44">
+                <option value="">Choose site</option>
+                {data?.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              <Button size="sm" disabled={!packSite || applying} onClick={async () => {
+                if (!canManage) { auth.requestLogin(); return; }
+                setApplying(true);
+                try {
+                  const result = await applyPack({ data: { organizationId: auth.org, siteId: packSite, packId: industry } });
+                  toast.success(`${result.detections} detections assigned to ${result.cameras} cameras in shadow mode`);
+                  await qc.invalidateQueries({ queryKey: ["vision", auth.org] });
+                } catch (error) { toast.error(error instanceof Error ? error.message : "Could not apply pack"); }
+                finally { setApplying(false); }
+              }}>{applying ? "Applying…" : "Apply pack in shadow mode"}</Button>
+            </div>
+          )}
           <div className="mt-7 border-t pt-5">
             <h3 className="text-sm">Shared building blocks</h3>
             <div className="mt-4 flex flex-wrap gap-3">

@@ -1,0 +1,31 @@
+# Quickapp Vision Relay
+
+Runs on one always-on computer at the plant. Camera stream addresses and passwords are read only from the local settings file and are never requested or stored by the cloud app.
+
+## Requirements
+- Node.js 22 or newer
+- ffmpeg available on PATH
+- Network access to the plant cameras/recorder and to the Quickapp Vision site
+
+## Run
+1. In Sites & Cameras, choose **Connect 10 cameras** and download `vision-relay.mjs` plus the generated JSON settings file.
+2. On the plant computer, edit each camera's empty `source` value in the JSON file. Use a local RTSP address, recorder address, or a recorded video path for testing. Do not upload this edited file to the app.
+3. Run:
+
+```sh
+node vision-relay.mjs ./vision-relay.json
+```
+
+The relay gets camera sampling, monitoring hours and daily limits from the app every 60 seconds. It captures every 5 seconds by default, sends changed frames, and sends a heartbeat frame at least every 60 seconds. Static fire/smoke and left-object monitoring therefore continues even without motion.
+
+For a local capture test without sending frames, set `"dryRun": true` in the settings file.
+
+## Container
+Keep `Dockerfile` and `vision-relay.mjs` together, then run:
+
+```sh
+docker build -t quickapp-vision-relay -f Dockerfile .
+docker run --rm --network host -v "$PWD/vision-relay.json:/config/vision-relay.json:ro" quickapp-vision-relay
+```
+
+Rotate or revoke the site key from Sites & Cameras. Rotation invalidates the old key immediately; download the replacement settings after rotating.

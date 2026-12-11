@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
+import { cameraHealth } from "./rules";
 export const DEMO_ORG = "10000000-0000-4000-8000-000000000001";
 export const getDemo = createServerFn({ method: "GET" }).handler(async () => {
   const url = process.env["SUPABASE_URL"],
@@ -56,7 +57,9 @@ export async function readWorkspace(client: typeof supabase, org: string) {
     if (r.error) throw new Error(r.error.message);
   return {
     sites: sites.data ?? [],
-    cameras: cameras.data ?? [],
+    cameras: (cameras.data ?? []).map((camera) =>
+      camera.demo_image ? camera : { ...camera, status: cameraHealth(camera.last_frame_at, camera.sampling_interval_sec) },
+    ),
     detections: detections.data ?? [],
     incidents: incidents.data ?? [],
     assignments: assignments.data ?? [],
