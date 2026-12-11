@@ -2,7 +2,7 @@
 
 ## Done when
 - [ ] All 10 cameras run automatically for 7 consecutive days with no app open, completing at least 95% of planned checks per camera.
-- [ ] A visible problem is confirmed and shown in Command Center within about 15 seconds; email reaches the right person within 2 minutes, with on-time escalation for unreviewed critical incidents.
+- [ ] AI checks are paced within the $10/day total budget; the earlier 15-second notice target is waived in favor of slower checks. After confirmation, email reaches the right person within 2 minutes, with on-time escalation for unreviewed critical incidents.
 - [ ] A camera that stops sending pictures is flagged within 10 minutes.
 - [ ] The safety lead receives an automatic daily report and can export incidents for any date range.
 - [ ] For each live detection, reviewers mark no more than 1 in 5 alerts as false alarms over the final week.
@@ -20,7 +20,7 @@
 
 ## Product decisions
 - Pilot scope: missing helmet or vest; restricted-area entry; fire or smoke; blocked exit or left object.
-- Notice target: about 15 seconds. Alert channel: email only. Pilot duration: 2 weeks.
+- Budget decision confirmed 11 Dec: keep $10/day across all 10 cameras and accept slower AI checks instead of the earlier 15-second notice target; the check interval is not guaranteed. Alert channel: email only. Pilot duration: 2 weeks.
 - Chosen targets: 95% completed checks, 10-minute offline flag, false-alarm bar 1 in 5, daily email plus spreadsheet export.
 
 ## Completed MVP foundation
