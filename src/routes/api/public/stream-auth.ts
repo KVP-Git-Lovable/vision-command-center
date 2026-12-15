@@ -25,7 +25,14 @@ function sameText(a: string, b: string) {
   return diff === 0;
 }
 
-const deny = () => new Response("Unauthorized", { status: 401 });
+// The reason is returned in the body: MediaMTX writes it into its log
+// ("server replied with code 401: <reason>"), which makes refusals easy to diagnose.
+// Reasons never contain secret values.
+const deny = (reason: string) => {
+  console.warn(`[stream-auth] refused: ${reason}`);
+  return new Response(`Unauthorized: ${reason}`, { status: 401 });
+};
+const env = (name: string) => process.env[name]?.trim() || undefined;
 
 export const Route = createFileRoute("/api/public/stream-auth")({
   server: {
@@ -35,26 +42,40 @@ export const Route = createFileRoute("/api/public/stream-auth")({
           const req = body.parse(await request.json());
           if (req.action === "read" || req.action === "playback") {
             const fromQuery = new URLSearchParams(req.query).get("token");
-            const claims = await verifyStreamToken(
-              req.token || fromQuery,
-              process.env["STREAM_TOKEN_SECRET"],
-              req.path,
-            );
-            return claims ? new Response(null, { status: 200 }) : deny();
+            const token = req.token || fromQuery;
+            if (!token) return deny(`${req.action} ${req.path}: no viewer pass`);
+            const secret = env("STREAM_TOKEN_SECRET");
+            if (!secret || secret.length < 32)
+              return deny(
+                `${req.action} ${req.path}: STREAM_TOKEN_SECRET missing or under 32 chars`,
+              );
+            const claims = await verifyStreamToken(token, secret, req.path);
+            return claims
+              ? new Response(null, { status: 200 })
+              : deny(
+                  `${req.action} ${req.path}: viewer pass invalid, expired or for another camera`,
+                );
           }
           if (req.action === "publish") {
-            const user = process.env["MEDIAMTX_PUBLISH_USER"],
-              pass = process.env["MEDIAMTX_PUBLISH_PASS"];
-            if (user && pass)
-              return sameText(req.user, user) && sameText(req.password, pass)
-                ? new Response(null, { status: 200 })
-                : deny();
+            const user = env("MEDIAMTX_PUBLISH_USER"),
+              pass = env("MEDIAMTX_PUBLISH_PASS");
+            if (user && pass) {
+              if (!sameText(req.user.trim(), user))
+                return deny(`publish ${req.path}: user "${req.user}" is not MEDIAMTX_PUBLISH_USER`);
+              if (!sameText(req.password.trim(), pass))
+                return deny(`publish ${req.path}: password does not match MEDIAMTX_PUBLISH_PASS`);
+              return new Response(null, { status: 200 });
+            }
             const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.ip);
-            return local ? new Response(null, { status: 200 }) : deny();
+            return local
+              ? new Response(null, { status: 200 })
+              : deny(
+                  `publish ${req.path}: MEDIAMTX_PUBLISH_USER / _PASS not set on the app server`,
+                );
           }
-          return deny();
+          return deny(`unsupported action "${req.action}"`);
         } catch {
-          return deny();
+          return deny("bad request body");
         }
       },
     },
