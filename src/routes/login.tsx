@@ -1,14 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { ScanLine, Video } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { Button } from "@/components/ui/button";
 import { useVisionAuth } from "@/components/vision/auth";
-import { getPublicLiveStreams } from "@/lib/vision/stream";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -32,14 +29,7 @@ function Login() {
     [mode, setMode] = useState<"signin" | "forgot">("signin"),
     [busy, setBusy] = useState(false),
     [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    publicLiveFn = useServerFn(getPublicLiveStreams),
-    { data: publicLive } = useQuery({
-      queryKey: ["vision-public-live-streams"],
-      queryFn: () => publicLiveFn(),
-      staleTime: 60_000,
-      retry: false,
-    });
+    [password, setPassword] = useState("");
 
   useEffect(() => {
     if (!auth.loading && auth.user) window.location.replace(safeRedirect());
@@ -162,15 +152,6 @@ function Login() {
             </>
           )}
         </div>
-        {(publicLive?.cameras.length ?? 0) > 0 && (
-          <Link
-            to="/video-wall"
-            className="mt-6 flex items-center justify-center gap-2 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <Video className="size-4" />
-            Watch live cameras without signing in
-          </Link>
-        )}
       </div>
     </div>
   );
