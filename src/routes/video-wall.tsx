@@ -22,8 +22,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LivePlayer } from "@/components/vision/live-player";
 import { getLiveStreams, getPublicLiveStreams } from "@/lib/vision/stream";
-import { DEMO_ORG } from "@/lib/vision/data";
 import { toast } from "sonner";
+import { canReview } from "@/lib/vision/roles";
 export const Route = createFileRoute("/video-wall")({
   head: () => ({
     meta: [
@@ -47,7 +47,7 @@ function VideoWall() {
     { data: liveStreams } = useQuery({
       queryKey: ["vision-live-streams", auth.org],
       queryFn: () => liveStreamsFn(),
-      enabled: !!auth.user && auth.org !== DEMO_ORG,
+      enabled: !!auth.user && !!auth.org,
       staleTime: 60_000,
       retry: false,
     }),
@@ -110,7 +110,7 @@ function VideoWall() {
                 <LivePlayer
                   cameraId={c.id}
                   publicAccess
-                  fallback={<CameraImage path={null} demo={null} />}
+                  fallback={<CameraImage path={null} />}
                 />
                 <div className="camera-overlay" />
                 <div className="absolute left-4 right-4 top-4 flex justify-between">
@@ -142,10 +142,10 @@ function VideoWall() {
               {live.has(c.id) ? (
                 <LivePlayer
                   cameraId={c.id}
-                  fallback={<CameraImage path={c.last_snapshot_path} demo={c.demo_image} />}
+                  fallback={<CameraImage path={c.last_snapshot_path} />}
                 />
               ) : (
-                <CameraImage path={c.last_snapshot_path} demo={c.demo_image} />
+                <CameraImage path={c.last_snapshot_path} />
               )}
               <div className="camera-overlay" />
               <div className="absolute left-4 right-4 top-4 flex justify-between">
@@ -282,9 +282,14 @@ function TestConsole({ preferred }: { preferred: string }) {
     return canvas.toDataURL("image/jpeg", 0.8);
   }
   async function run() {
-    if (!auth.user || auth.org.startsWith("10000000")) {
+    if (!auth.user || !auth.org) {
       setAuto(false);
       auth.requestLogin();
+      return;
+    }
+    if (!canReview(auth.role)) {
+      setAuto(false);
+      toast.error("Viewers can't run analysis. Ask an admin.");
       return;
     }
     if (busyRef.current) return;
@@ -307,7 +312,7 @@ function TestConsole({ preferred }: { preferred: string }) {
   }
   async function baseline() {
     if (auth.role !== "admin") {
-      auth.requestLogin();
+      toast.error("Only admins can set a baseline");
       return;
     }
     const c = data?.cameras.find((c) => c.id === cameraId);

@@ -97,7 +97,7 @@ function Incidents() {
             aria-label="Ask Vision Copilot"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Unreviewed high-severity PPE incidents at Pune…"
+            placeholder="e.g. unreviewed high-severity incidents this week…"
           />
           <Button disabled={busy || search.length < 3} size="icon" title="Search with Copilot">
             <ArrowUpRight />
@@ -209,7 +209,7 @@ function Incidents() {
                 <td className="max-w-[300px] px-5 py-4">
                   <div className="flex items-center gap-3">
                     <div className="w-16 shrink-0 overflow-hidden rounded">
-                      <CameraImage path={i.snapshot_path} demo={i.demo_image} />
+                      <CameraImage path={i.snapshot_path} />
                     </div>
                     <span className="font-medium leading-5">{i.summary}</span>
                   </div>
@@ -248,7 +248,7 @@ function Incidents() {
       <div className="space-y-3 md:hidden">
         {filtered.map((i) => (
           <article key={i.id} className="panel overflow-hidden">
-            <CameraImage path={i.snapshot_path} demo={i.demo_image} />
+            <CameraImage path={i.snapshot_path} />
             <div className="p-4">
               <div className="flex justify-between">
                 <Severity value={i.severity} />

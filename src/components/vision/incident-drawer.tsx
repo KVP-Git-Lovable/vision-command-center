@@ -7,6 +7,7 @@ import { useVisionAuth } from "./auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { canReview } from "@/lib/vision/roles";
 import type { Workspace } from "@/lib/vision/data";
 export type Incident = Workspace["incidents"][number];
 export function IncidentDrawer({
@@ -40,8 +41,12 @@ export function IncidentDrawer({
         .then(({ data }) => setReviews(data ?? []));
   }, [incident?.id]);
   async function review(action: string) {
-    if (!auth.user || auth.org.startsWith("10000000")) {
+    if (!auth.user || !auth.org) {
       auth.requestLogin();
+      return;
+    }
+    if (!canReview(auth.role)) {
+      toast.error("Viewers can't review incidents. Ask an admin.");
       return;
     }
     if (!incident) return;
@@ -84,7 +89,7 @@ export function IncidentDrawer({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <CameraImage path={incident.snapshot_path} demo={incident.demo_image} />
+                <CameraImage path={incident.snapshot_path} />
                 <p className="mt-2 text-xs text-muted-foreground">Incident snapshot</p>
               </div>
               <div>
@@ -182,8 +187,12 @@ export async function quickReview(
   auth: ReturnType<typeof useVisionAuth>,
   invalidate: () => Promise<void>,
 ) {
-  if (!auth.user || auth.org.startsWith("10000000")) {
+  if (!auth.user || !auth.org) {
     auth.requestLogin();
+    return;
+  }
+  if (!canReview(auth.role)) {
+    toast.error("Viewers can't review incidents. Ask an admin.");
     return;
   }
   const { error } = await supabase.rpc("vision_review_incident", {

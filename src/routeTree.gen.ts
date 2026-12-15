@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
 import { Route as IncidentsRouteImport } from './routes/incidents'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as RelayRouteImport } from './routes/relay'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
+import { Route as UsersRouteImport } from './routes/users'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
 import { Route as PublicRelayRouteImport } from './routes/public/relay'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
@@ -37,6 +39,11 @@ const IncidentsRoute = IncidentsRouteImport.update({
   path: '/incidents',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RelayRoute = RelayRouteImport.update({
   id: '/relay',
   path: '/relay',
@@ -50,6 +57,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SitesCamerasRoute = SitesCamerasRouteImport.update({
   id: '/sites-cameras',
   path: '/sites-cameras',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsersRoute = UsersRouteImport.update({
+  id: '/users',
+  path: '/users',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VideoWallRoute = VideoWallRouteImport.update({
@@ -88,9 +100,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/login': typeof LoginRoute
   '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
+  '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -102,9 +116,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/login': typeof LoginRoute
   '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
+  '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -117,9 +133,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
+  '/login': typeof LoginRoute
   '/relay': typeof RelayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sites-cameras': typeof SitesCamerasRoute
+  '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -133,9 +151,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/login'
     | '/relay'
     | '/reset-password'
     | '/sites-cameras'
+    | '/users'
     | '/video-wall'
     | '/public/relay'
     | '/api/public/ingest'
@@ -147,9 +167,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/login'
     | '/relay'
     | '/reset-password'
     | '/sites-cameras'
+    | '/users'
     | '/video-wall'
     | '/public/relay'
     | '/api/public/ingest'
@@ -161,9 +183,11 @@ export interface FileRouteTypes {
     | '/'
     | '/detection-studio'
     | '/incidents'
+    | '/login'
     | '/relay'
     | '/reset-password'
     | '/sites-cameras'
+    | '/users'
     | '/video-wall'
     | '/public/relay'
     | '/api/public/ingest'
@@ -176,9 +200,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DetectionStudioRoute: typeof DetectionStudioRoute
   IncidentsRoute: typeof IncidentsRoute
+  LoginRoute: typeof LoginRoute
   RelayRoute: typeof RelayRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitesCamerasRoute: typeof SitesCamerasRoute
+  UsersRoute: typeof UsersRoute
   VideoWallRoute: typeof VideoWallRoute
   PublicRelayRoute: typeof PublicRelayRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
@@ -210,6 +236,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IncidentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/relay': {
       id: '/relay'
       path: '/relay'
@@ -229,6 +262,13 @@ declare module '@tanstack/react-router' {
       path: '/sites-cameras'
       fullPath: '/sites-cameras'
       preLoaderRoute: typeof SitesCamerasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users': {
+      id: '/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof UsersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/video-wall': {
@@ -280,9 +320,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DetectionStudioRoute: DetectionStudioRoute,
   IncidentsRoute: IncidentsRoute,
+  LoginRoute: LoginRoute,
   RelayRoute: RelayRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SitesCamerasRoute: SitesCamerasRoute,
+  UsersRoute: UsersRoute,
   VideoWallRoute: VideoWallRoute,
   PublicRelayRoute: PublicRelayRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,

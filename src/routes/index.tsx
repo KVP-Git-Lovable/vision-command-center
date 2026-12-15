@@ -152,7 +152,7 @@ function CommandCenter() {
                   className="triage-image relative w-56 shrink-0 overflow-hidden rounded"
                   onClick={() => setSelected(i)}
                 >
-                  <CameraImage path={i.snapshot_path} demo={i.demo_image} />
+                  <CameraImage path={i.snapshot_path} />
                   <span className="absolute left-2 top-2 rounded bg-overlay px-2 py-1 text-[9px]">
                     {camera?.name}
                   </span>

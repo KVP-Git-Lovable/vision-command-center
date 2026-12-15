@@ -95,7 +95,7 @@ function Studio() {
   );
   async function move(index: number, direction: number) {
     if (!canManage) {
-      auth.requestLogin();
+      toast.error("Your role can't change this. Ask an admin.");
       return;
     }
     const next = [...ranked],
@@ -192,7 +192,7 @@ function Studio() {
                 {data?.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
               <Button size="sm" disabled={!packSite || applying} onClick={async () => {
-                if (!canManage) { auth.requestLogin(); return; }
+                if (!canManage) { toast.error("Your role can't change this. Ask an admin."); return; }
                 setApplying(true);
                 try {
                   const result = await applyPack({ data: { organizationId: auth.org, siteId: packSite, packId: industry } });
@@ -270,7 +270,7 @@ function Studio() {
                 checked={d.is_active}
                 onCheckedChange={async (enabled) => {
                   if (!canManage) {
-                    auth.requestLogin();
+                    toast.error("Your role can't change this. Ask an admin.");
                     return;
                   }
                   const { error } = await supabase

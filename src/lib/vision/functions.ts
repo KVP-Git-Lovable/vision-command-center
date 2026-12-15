@@ -26,6 +26,8 @@ export const analyzeFrame = createServerFn({ method: "POST" })
       .eq("organization_id", camera.organization_id)
       .limit(1);
     if (!role?.length) throw new Error("Sign in to your workspace");
+    if (role.every((r) => (r.role as string) === "viewer"))
+      throw new Error("Viewers can't run analysis");
     const { analyzeCamera } = await import("./analysis.server");
     return analyzeCamera(context.supabase, data.cameraId, data.frame, context.userId);
   });

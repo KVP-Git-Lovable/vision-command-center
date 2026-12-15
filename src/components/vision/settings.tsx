@@ -3,20 +3,15 @@ import { useVisionAuth } from "./auth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { useWorkspace } from "./shared";
-import type { Database } from "@/integrations/supabase/types";
+import { Link } from "@tanstack/react-router";
 export function SettingsPanel() {
   const auth = useVisionAuth(),
-    { data: workspace } = useWorkspace(),
-    [siteId, setSiteId] = useState(""),
     [name, setName] = useState(auth.name),
     [sender, setSender] = useState(""),
     [recipients, setRecipients] = useState(""),
     [policyId, setPolicyId] = useState(""),
     [enabled, setEnabled] = useState(false),
-    [severity, setSeverity] = useState("critical"),
-    [userId, setUserId] = useState(""),
-    [role, setRole] = useState<Database["public"]["Enums"]["app_role"]>("operator");
+    [severity, setSeverity] = useState("critical");
   useEffect(() => {
     if (auth.role === "admin")
       void supabase
@@ -119,55 +114,15 @@ export function SettingsPanel() {
             </label>
             <Button>Save email policy</Button>
           </form>
-          <form
-            className="vision-form border-t pt-7"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const { error } = await supabase
-                .from("user_roles")
-                .insert({
-                  user_id: userId,
-                  organization_id: auth.org,
-                  role,
-                  ...(role === "site_manager" ? { site_id: siteId } : {}),
-                });
-              if (error) toast.error(error.message);
-              else toast.success("Team access granted");
-            }}
-          >
+          <div className="border-t pt-7">
             <h3 className="text-sm">Team access</h3>
-            <label>
-              Account ID
-              <input value={userId} onChange={(e) => setUserId(e.target.value)} required />
-            </label>
-            <label>
-              Role
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as Database["public"]["Enums"]["app_role"])}
-              >
-                {["admin", "safety_lead", "operator", "site_manager"].map((r) => (
-                  <option key={r} value={r}>
-                    {r.replace("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {role === "site_manager" && (
-              <label>
-                Assigned site
-                <select required value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-                  <option value="">Choose site</option>
-                  {workspace?.sites.map((s) => (
-                    <option value={s.id} key={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <Button>Grant access</Button>
-          </form>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Add people and choose what they can do on the Users page.
+            </p>
+            <Link to="/users" className="mt-4 inline-block text-sm text-primary underline">
+              Open Users
+            </Link>
+          </div>
         </>
       )}
     </div>
