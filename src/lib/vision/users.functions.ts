@@ -177,7 +177,7 @@ export const addUser = createServerFn({ method: "POST" })
       .object({
         email: z.email(),
         name: z.string().trim().max(80).default(""),
-        password: z.string().min(8).max(72).nullish(),
+        password: z.string().min(8).max(72),
       })
       .and(memberInput),
   )

@@ -250,7 +250,6 @@ function AddUserSheet({
     [name, setName] = useState(""),
     [role, setRole] = useState<Role>("viewer"),
     [siteId, setSiteId] = useState(""),
-    [method, setMethod] = useState<"password" | "google">("password"),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false);
   return (
@@ -272,14 +271,10 @@ function AddUserSheet({
                   name,
                   role,
                   siteId: role === "site_manager" ? siteId : null,
-                  password: method === "password" ? password : null,
+                  password,
                 },
               });
-              toast.success(
-                method === "password"
-                  ? `${email} added. Share the password with them privately.`
-                  : `${email} added. They can sign in with Google.`,
-              );
+              toast.success(`${email} added. Share the password with them privately.`);
               setEmail("");
               setName("");
               setPassword("");
@@ -322,41 +317,20 @@ function AddUserSheet({
               </select>
             </label>
           )}
-          <fieldset className="grid gap-2 text-sm">
-            <legend className="mb-2">How they sign in</legend>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                checked={method === "password"}
-                onChange={() => setMethod("password")}
-              />
-              Email and a password I set now
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                checked={method === "google"}
-                onChange={() => setMethod("google")}
-              />
-              Their Google account with this email
-            </label>
-          </fieldset>
-          {method === "password" && (
-            <label>
-              Temporary password
-              <input
-                type="text"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <span className="text-[10px] text-muted-foreground">
-                At least 8 characters. They can change it with "Forgot password?".
-              </span>
-            </label>
-          )}
+          <label>
+            Temporary password
+            <input
+              type="text"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <span className="text-[10px] text-muted-foreground">
+              At least 8 characters. They can change it with "Forgot password?".
+            </span>
+          </label>
           <Button disabled={busy}>{busy ? "Adding…" : "Add user"}</Button>
         </form>
       </SheetContent>
