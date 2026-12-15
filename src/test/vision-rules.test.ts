@@ -64,11 +64,21 @@ describe('Camera connection health',()=>{
  const now=new Date('2026-12-10T12:00:00Z').getTime();
  it('marks a camera with no frames offline',()=>expect(cameraHealth(null,5,now)).toBe('offline'));
  it('keeps a camera online inside three sampling intervals',()=>expect(cameraHealth(new Date(now-14999).toISOString(),5,now)).toBe('online'));
- it('marks a camera delayed before the offline cutoff',()=>expect(cameraHealth(new Date(now-30000).toISOString(),5,now)).toBe('delayed'));
+ it('keeps a quiet camera online between its one-minute heartbeat pictures',()=>expect(cameraHealth(new Date(now-67000).toISOString(),5,now)).toBe('online'));
+ it('marks a camera delayed after 75 seconds without a picture',()=>expect(cameraHealth(new Date(now-75000).toISOString(),5,now)).toBe('delayed'));
  it('flags a stopped camera offline at exactly 10 minutes',()=>expect(cameraHealth(new Date(now-600000).toISOString(),5,now)).toBe('offline'));
 });
 
 describe('Priority camera budget',()=>{
  it('keeps highest-priority cameras at their configured base interval',async()=>{const {cameraBudget}=await import('@/lib/vision/rules');expect(cameraBudget(30,5)).toBe(30)});
  it('checks a priority-one camera five times less frequently',async()=>{const {cameraBudget}=await import('@/lib/vision/rules');expect(cameraBudget(30,1)).toBe(150)});
+});
+
+describe('Daily AI budget of $10 across 10 cameras',()=>{
+ const base={budget:10,cameras:10,orgSpend:0,cameraSpend:0,windowFraction:0.5,nextCost:0.015,priority:false};
+ it('stops all AI checks once the next check would pass $10 for the day',async()=>{const {aiGate}=await import('@/lib/vision/rules');expect(aiGate({...base,orgSpend:9.99})).toBe('budget_reached');expect(aiGate({...base,orgSpend:9.99,priority:true})).toBe('budget_reached')});
+ it('gives each camera an equal $1 share spent evenly through the day',async()=>{const {aiGate}=await import('@/lib/vision/rules');expect(aiGate({...base,cameraSpend:0.48})).toBe('ok');expect(aiGate({...base,cameraSpend:0.49})).toBe('paced')});
+ it('lets a suspected incident be confirmed without waiting for the pace',async()=>{const {aiGate}=await import('@/lib/vision/rules');expect(aiGate({...base,cameraSpend:0.9,nextCost:0.09,priority:true})).toBe('ok')});
+ it('measures how much of the monitoring day has passed',async()=>{const {windowFraction}=await import('@/lib/vision/rules');expect(windowFraction('00:00','23:59',new Date('2026-12-10T12:00:00Z'),'UTC')).toBeCloseTo(0.5,2);expect(windowFraction('08:00','17:59',new Date('2026-12-10T13:00:00Z'),'UTC')).toBeCloseTo(0.5,2);expect(windowFraction('22:00','05:59',new Date('2026-12-10T02:00:00Z'),'UTC')).toBeCloseTo(0.5,2)});
+ it('warns at 80% and reports the budget reached at 100%',async()=>{const {summariseUsage}=await import('@/components/vision/cost-panel');const row=(ai_cost:number)=>({camera_id:'c',ai_cost,first_looks:1,full_checks:0,held_frames:0,failed_checks:0,frames_received:1});expect(summariseUsage([row(7.9)],10).level).toBe('ok');expect(summariseUsage([row(4),row(4)],10).level).toBe('warning');expect(summariseUsage([row(10)],10).level).toBe('reached')});
 });
