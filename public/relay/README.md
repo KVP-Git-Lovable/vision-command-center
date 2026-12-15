@@ -20,6 +20,13 @@ The relay gets camera sampling, monitoring hours and daily limits from the app e
 
 For a local capture test without sending frames, set `"dryRun": true` in the settings file.
 
+## Windows office PC (cameras already in a local MediaMTX)
+1. Install Node.js 22 LTS (`winget install OpenJS.NodeJS.LTS`) and make sure `ffmpeg` runs in a new Command Prompt.
+2. Open the **published** app (not the editor preview) and go to Sites & Cameras. Download **relay**, **Windows starter** and, after **Rotate key**, **Settings**. Put all three files in one folder, for example `C:\Users\<you>\Documents\KVP\vision-relay`.
+3. In the settings file, set each camera's `source` to its local MediaMTX path, for example `rtsp://127.0.0.1:8554/cam1`.
+4. Double-click `start-relay.cmd`. Lines with `frame_checked` mean pictures are reaching the AI checks.
+5. To start it at sign-in: `schtasks /Create /TN "Vision Relay" /SC ONLOGON /TR "\"C:\path\to\start-relay.cmd\"" /F`.
+
 ## Container
 Keep `Dockerfile` and `vision-relay.mjs` together, then run:
 
