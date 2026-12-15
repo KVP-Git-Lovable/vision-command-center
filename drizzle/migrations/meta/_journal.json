@@ -64,6 +64,13 @@
       "when": 1797333824538,
       "tag": "0008_add_viewer_role_and_simplify_workspace_creation",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797336857996,
+      "tag": "0009_apply_existing_schema_to_new_backend",
+      "breakpoints": true
     }
   ]
 }
