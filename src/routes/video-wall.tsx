@@ -21,7 +21,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LivePlayer } from "@/components/vision/live-player";
-import { getLiveStreams } from "@/lib/vision/stream";
+import { getLiveStreams, getPublicLiveStreams } from "@/lib/vision/stream";
 import { DEMO_ORG } from "@/lib/vision/data";
 import { toast } from "sonner";
 export const Route = createFileRoute("/video-wall")({
@@ -52,6 +52,16 @@ function VideoWall() {
       retry: false,
     }),
     live = new Set(liveStreams?.cameraIds ?? []),
+    publicLiveFn = useServerFn(getPublicLiveStreams),
+    { data: publicLive } = useQuery({
+      queryKey: ["vision-public-live-streams"],
+      queryFn: () => publicLiveFn(),
+      staleTime: 60_000,
+      retry: false,
+    }),
+    // Cameras open to everyone (LIVE_STREAMS_PUBLIC), minus any already live in the grid below.
+    openCameras = (publicLive?.cameras ?? []).filter((c) => !live.has(c.id)),
+    liveCount = live.size + openCameras.length,
     [grid, setGrid] = useState(2),
     [cameraId, setCameraId] = useState(""),
     [consoleOpen, setConsoleOpen] = useState(true);
@@ -60,8 +70,8 @@ function VideoWall() {
       <PageHeading
         title="Video Wall"
         subtitle={
-          live.size
-            ? `${live.size} live stream${live.size > 1 ? "s" : ""} · other tiles show latest sampled frames`
+          liveCount
+            ? `${liveCount} live stream${liveCount > 1 ? "s" : ""} · other tiles show latest sampled frames`
             : "Latest sampled frames · no live camera relay"
         }
       >
@@ -90,6 +100,33 @@ function VideoWall() {
           Test Console
         </Button>
       </PageHeading>
+      {openCameras.length > 0 && (
+        <div
+          className={`mb-4 grid gap-4 ${grid === 1 ? "grid-cols-1" : grid === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}
+        >
+          {openCameras.map((c) => (
+            <article key={c.id} className="panel overflow-hidden">
+              <div className="relative">
+                <LivePlayer
+                  cameraId={c.id}
+                  publicAccess
+                  fallback={<CameraImage path={null} demo={null} />}
+                />
+                <div className="camera-overlay" />
+                <div className="absolute left-4 right-4 top-4 flex justify-between">
+                  <span className="rounded bg-overlay px-2 py-1 text-[10px] text-chrome-foreground">
+                    {c.name}
+                  </span>
+                </div>
+                <div className="absolute bottom-4 left-4 right-4 flex justify-between text-[10px] text-chrome-foreground">
+                  <span>Office camera</span>
+                  <span>Live view</span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
       <div
         className={`grid gap-4 ${grid === 1 ? "grid-cols-1" : grid === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}
       >
@@ -194,9 +231,13 @@ function TestConsole({ preferred }: { preferred: string }) {
     if (!camera || !data) return;
     const assigned = data.assignments.filter((a) => a.camera_id === cameraId);
     const goals = data.priorities;
-    const weights = data.detections.filter((d) => assigned.some((a) => a.detection_id === d.id)).map((d) =>
-      goals && typeof goals === 'object' && !Array.isArray(goals) ? Number(goals[d.goal] ?? 1) : 1,
-    );
+    const weights = data.detections
+      .filter((d) => assigned.some((a) => a.detection_id === d.id))
+      .map((d) =>
+        goals && typeof goals === "object" && !Array.isArray(goals)
+          ? Number(goals[d.goal] ?? 1)
+          : 1,
+      );
     setIntervalValue(cameraBudget(camera.sampling_interval_sec, Math.max(1, ...weights)));
   }, [cameraId, data?.priorities]);
   useEffect(() => {

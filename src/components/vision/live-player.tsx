@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { RefreshCw } from "lucide-react";
-import { getStreamToken } from "@/lib/vision/stream";
+import { getPublicStreamToken, getStreamToken } from "@/lib/vision/stream";
 
 type State = "connecting" | "live" | "error";
 
@@ -15,12 +15,17 @@ export function LivePlayer({
   cameraId,
   fallback,
   className = "camera-image",
+  publicAccess = false,
 }: {
   cameraId: string;
   fallback: ReactNode;
   className?: string;
+  /** Use the signed-out pass (only works when the server has LIVE_STREAMS_PUBLIC on). */
+  publicAccess?: boolean;
 }) {
-  const tokenFn = useServerFn(getStreamToken);
+  const signedInTokenFn = useServerFn(getStreamToken);
+  const publicTokenFn = useServerFn(getPublicStreamToken);
+  const tokenFn = publicAccess ? publicTokenFn : signedInTokenFn;
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>("connecting");
   const [message, setMessage] = useState("");
@@ -134,7 +139,7 @@ export function LivePlayer({
         videoEl.removeAttribute("src");
       }
     };
-  }, [cameraId, attempt]);
+  }, [cameraId, attempt, publicAccess]);
 
   return (
     <div className="relative">
