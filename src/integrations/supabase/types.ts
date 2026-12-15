@@ -921,7 +921,7 @@ export type Database = {
       vision_usage_today: { Args: { p_camera: string }; Returns: Json }
     }
     Enums: {
-      app_role: "admin" | "safety_lead" | "operator" | "site_manager"
+      app_role: "admin" | "safety_lead" | "operator" | "site_manager" | "viewer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1049,7 +1049,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "safety_lead", "operator", "site_manager"],
+      app_role: ["admin", "safety_lead", "operator", "site_manager", "viewer"],
     },
   },
 } as const
