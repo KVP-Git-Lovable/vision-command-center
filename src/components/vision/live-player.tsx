@@ -39,6 +39,7 @@ export function LivePlayer({
     let sessionUrl: string | null = null;
     let sessionToken = "";
     let failTimer: number | undefined;
+    let hls: import("hls.js").default | null = null;
 
     const fail = (reason: string) => {
       if (cancelled) return;
@@ -46,17 +47,41 @@ export function LivePlayer({
       setState("error");
     };
 
-    async function tryHls(hlsUrl: string | null, reason: string) {
+    // HLS fallback. hls.js is used wherever the browser supports it (all desktop browsers,
+    // Android, iOS 17.1+), because it can send the viewer pass as an Authorization header:
+    // MediaMTX then never answers with a Basic-auth challenge, so the browser never pops up
+    // a username/password box. Native HLS is only the last resort (older iPhones).
+    async function tryHls(hlsUrl: string | null, token: string, reason: string) {
       const el = video.current;
-      if (!hlsUrl || !el || !el.canPlayType("application/vnd.apple.mpegurl")) return fail(reason);
+      if (!hlsUrl || !el || cancelled) return fail(reason);
       el.srcObject = null;
+      const { default: Hls } = await import("hls.js");
+      if (cancelled) return;
+      if (Hls.isSupported()) {
+        hls = new Hls({
+          lowLatencyMode: true,
+          liveSyncDurationCount: 2,
+          xhrSetup: (xhr) => xhr.setRequestHeader("Authorization", `Bearer ${token}`),
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) fail(`${reason} · HLS ${data.details}`);
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          void el.play().catch(() => undefined);
+          if (!cancelled) setState("live");
+        });
+        hls.loadSource(hlsUrl);
+        hls.attachMedia(el);
+        return;
+      }
+      if (!el.canPlayType("application/vnd.apple.mpegurl")) return fail(reason);
       el.src = hlsUrl;
-      el.onerror = () => fail("HLS playback failed");
+      el.onerror = () => fail(`${reason} · HLS playback failed`);
       try {
         await el.play();
         if (!cancelled) setState("live");
       } catch {
-        fail("HLS playback failed");
+        fail(`${reason} · HLS playback failed`);
       }
     }
 
@@ -91,7 +116,7 @@ export function LivePlayer({
             setState("live");
           }
           if (pc.connectionState === "failed")
-            void tryHls(access.hlsUrl, "WebRTC connection failed");
+            void tryHls(access.hlsUrl, access.token, "WebRTC connection failed");
           if (pc.connectionState === "disconnected") {
             failTimer = window.setTimeout(() => fail("Stream disconnected"), 5000);
           }
@@ -118,12 +143,13 @@ export function LivePlayer({
         if (cancelled) return;
         await pc.setRemoteDescription({ type: "answer", sdp: answer });
         failTimer = window.setTimeout(() => {
-          if (pc?.connectionState !== "connected") void tryHls(access.hlsUrl, "No video received");
+          if (pc?.connectionState !== "connected")
+            void tryHls(access.hlsUrl, access.token, "No video received");
         }, 10000);
       } catch (e) {
         pc?.close();
         pc = null;
-        await tryHls(access.hlsUrl, e instanceof Error ? e.message : "WebRTC failed");
+        await tryHls(access.hlsUrl, access.token, e instanceof Error ? e.message : "WebRTC failed");
       }
     }
 
@@ -131,6 +157,7 @@ export function LivePlayer({
     return () => {
       cancelled = true;
       window.clearTimeout(failTimer);
+      hls?.destroy();
       pc?.close();
       if (sessionUrl)
         void fetch(sessionUrl, {
@@ -144,6 +171,13 @@ export function LivePlayer({
       }
     };
   }, [cameraId, attempt, publicAccess]);
+
+  // The office PC or its internet can drop for a moment: retry by itself every 15 s.
+  useEffect(() => {
+    if (state !== "error") return;
+    const timer = window.setTimeout(() => setAttempt((n) => n + 1), 15000);
+    return () => window.clearTimeout(timer);
+  }, [state]);
 
   return (
     <div className="relative">
