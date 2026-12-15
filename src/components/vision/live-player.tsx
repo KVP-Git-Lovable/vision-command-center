@@ -34,6 +34,8 @@ export function LivePlayer({
   const [state, setState] = useState<State>("connecting");
   const [message, setMessage] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // Which path the video arrived by: WebRTC (~1 s behind) or HLS (a few seconds behind).
+  const [via, setVia] = useState<"WebRTC" | "HLS" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,6 +61,7 @@ export function LivePlayer({
       const el = video.current;
       if (!hlsUrl || !el || cancelled) return fail(reason);
       el.srcObject = null;
+      setVia("HLS");
       const { default: Hls } = await import("hls.js");
       if (cancelled) return;
       if (Hls.isSupported()) {
@@ -75,6 +78,10 @@ export function LivePlayer({
         hls = new Hls({
           lowLatencyMode: true,
           liveSyncDurationCount: 2,
+          // After a stall on a weak network, speed up slightly to catch up with live
+          // instead of staying behind for the rest of the session.
+          liveMaxLatencyDurationCount: 5,
+          maxLiveSyncPlaybackRate: 1.5,
           xhrSetup: (xhr) => xhr.setRequestHeader("Authorization", `Bearer ${current}`),
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -102,6 +109,7 @@ export function LivePlayer({
     async function start() {
       setState("connecting");
       setMessage("");
+      setVia(null);
       let access: Awaited<ReturnType<typeof getStreamToken>>;
       try {
         access = await tokenFn({ data: { cameraId } });
@@ -127,6 +135,7 @@ export function LivePlayer({
           if (!pc || cancelled) return;
           if (pc.connectionState === "connected") {
             window.clearTimeout(failTimer);
+            setVia("WebRTC");
             setState("live");
           }
           if (pc.connectionState === "failed")
@@ -208,7 +217,7 @@ export function LivePlayer({
       <div className="pointer-events-none absolute bottom-10 left-4 z-10 flex items-center gap-2">
         {state === "live" ? (
           <span className="rounded bg-destructive px-2 py-0.5 text-[10px] font-semibold text-white">
-            ● LIVE
+            ● LIVE{via ? ` · ${via}` : ""}
           </span>
         ) : state === "connecting" ? (
           <span className="rounded bg-overlay px-2 py-0.5 text-[10px] text-chrome-foreground">
