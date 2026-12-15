@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { RefreshCw } from "lucide-react";
 import { getPublicStreamToken, getStreamToken } from "@/lib/vision/stream";
+import { fetchIceServers } from "@/lib/vision/ice-servers";
 
 type State = "connecting" | "live" | "error";
 
@@ -71,7 +72,10 @@ export function LivePlayer({
       if (cancelled) return;
       sessionToken = access.token;
       try {
-        pc = new RTCPeerConnection();
+        // TURN servers from the relay let WebRTC through networks that block direct UDP.
+        const iceServers = await fetchIceServers(access.whepUrl, access.token);
+        if (cancelled) return;
+        pc = new RTCPeerConnection({ iceServers });
         pc.addTransceiver("video", { direction: "recvonly" });
         pc.addTransceiver("audio", { direction: "recvonly" });
         pc.ontrack = (event) => {
