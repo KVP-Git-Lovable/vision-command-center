@@ -38,12 +38,10 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
   const auth = useVisionAuth(),
     { data } = useWorkspace(),
     qc = useQueryClient();
-  const bare = AUTH_PATHS.includes(location.pathname),
-    // Signed-out visitors may only reach the open live tiles on the Video Wall (LIVE_STREAMS_PUBLIC).
-    anonymousWall = !auth.user && location.pathname === "/video-wall";
+  const bare = AUTH_PATHS.includes(location.pathname);
   useEffect(() => {
-    if (!auth.loading && !auth.user && !bare && !anonymousWall) goToLogin();
-  }, [auth.loading, auth.user, bare, anonymousWall]);
+    if (!auth.loading && !auth.user && !bare) goToLogin();
+  }, [auth.loading, auth.user, bare]);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
@@ -120,7 +118,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [auth.org, auth.user, qc]);
   if (bare) return <>{children}</>;
-  if (auth.loading || (!auth.user && !anonymousWall))
+  if (auth.loading || !auth.user)
     return (
       <div className="flex min-h-screen items-center justify-center text-muted-foreground">
         <Loader2 className="size-6 animate-spin" />
