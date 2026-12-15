@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { DEMO_ORG, type Workspace } from "@/lib/vision/data";
+import { type Workspace } from "@/lib/vision/data";
 import { useVisionAuth } from "./auth";
 
 function localDay(timezone: string) {
@@ -29,7 +29,7 @@ export function summariseUsage(
 
 export function CostPanel({ data }: { data: Workspace }) {
   const auth = useVisionAuth();
-  const enabled = Boolean(auth.user) && auth.org !== DEMO_ORG;
+  const enabled = Boolean(auth.user) && !!auth.org;
   const usage = useQuery({
     queryKey: ["vision-usage", auth.org],
     enabled,

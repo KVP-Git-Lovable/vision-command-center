@@ -116,7 +116,7 @@ function Sites() {
 
   function requireAdmin(action: () => void) {
     if (auth.role !== "admin") {
-      auth.requestLogin();
+      toast.error("Only admins can change sites and cameras");
       return;
     }
     action();
@@ -258,7 +258,7 @@ function Sites() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {siteCameras.map((c) => (
                 <article key={c.id} className="panel overflow-hidden">
-                  <CameraImage path={c.last_snapshot_path} demo={c.demo_image} />
+                  <CameraImage path={c.last_snapshot_path} />
                   <div className="p-5">
                     <div className="flex justify-between gap-3">
                       <h3 className="text-sm">{c.name}</h3>

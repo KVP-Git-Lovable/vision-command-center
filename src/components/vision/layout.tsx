@@ -15,9 +15,12 @@ import {
   Download,
   WifiOff,
   Settings,
+  Users,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useVisionAuth } from "./auth";
+import { useVisionAuth, AUTH_PATHS, goToLogin } from "./auth";
+import { roleLabel } from "@/lib/vision/roles";
 import { useWorkspace } from "./shared";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,6 +38,12 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
   const auth = useVisionAuth(),
     { data } = useWorkspace(),
     qc = useQueryClient();
+  const bare = AUTH_PATHS.includes(location.pathname),
+    // Signed-out visitors may only reach the open live tiles on the Video Wall (LIVE_STREAMS_PUBLIC).
+    anonymousWall = !auth.user && location.pathname === "/video-wall";
+  useEffect(() => {
+    if (!auth.loading && !auth.user && !bare && !anonymousWall) goToLogin();
+  }, [auth.loading, auth.user, bare, anonymousWall]);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
@@ -78,10 +87,21 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
           }, 300);
         },
       )
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'incidents', filter: `organization_id=eq.${auth.org}` }, () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { void qc.invalidateQueries({ queryKey: ['vision', auth.org] }); }, 300);
-      })
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "incidents",
+          filter: `organization_id=eq.${auth.org}`,
+        },
+        () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            void qc.invalidateQueries({ queryKey: ["vision", auth.org] });
+          }, 300);
+        },
+      )
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -90,15 +110,38 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
   }, [auth.org, auth.user, qc]);
   const pending = data?.incidents.filter((i) => i.status === "unreviewed") ?? [];
   useEffect(() => {
-    if (!auth.user || auth.org.startsWith('10000000')) return;
+    if (!auth.user || !auth.org) return;
     const timer = setInterval(() => {
       if (!navigator.onLine) return;
-      void supabase.rpc('vision_escalate_due', { _org: auth.org }).then(({ data: count }) => {
-        if (count) void qc.invalidateQueries({ queryKey: ['vision', auth.org] });
+      void supabase.rpc("vision_escalate_due", { _org: auth.org }).then(({ data: count }) => {
+        if (count) void qc.invalidateQueries({ queryKey: ["vision", auth.org] });
       });
     }, 30000);
     return () => clearInterval(timer);
   }, [auth.org, auth.user, qc]);
+  if (bare) return <>{children}</>;
+  if (auth.loading || (!auth.user && !anonymousWall))
+    return (
+      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
+        <Loader2 className="size-6 animate-spin" />
+      </div>
+    );
+  if (auth.user && !auth.org)
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="panel max-w-md p-8 text-center">
+          <h1 className="text-xl">No access yet</h1>
+          <p className="mt-3 text-sm text-muted-foreground">
+            You're signed in as {auth.user.email}, but this account hasn't been added to a
+            workspace. Ask your admin to add you under Users, then sign in again.
+          </p>
+          <Button className="mt-6" variant="outline" onClick={() => supabase.auth.signOut()}>
+            <LogOut />
+            Sign out
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -116,11 +159,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
           </Link>
           <div className="hidden items-center gap-3 text-xs text-muted-foreground md:flex">
             <Building2 className="size-4" />
-            <span>
-              {auth.org.startsWith("10000000")
-                ? "Acme Industries · Demo workspace"
-                : "Your workspace"}
-            </span>
+            <span>{auth.user ? auth.orgName || "Your workspace" : "Live cameras"}</span>
             <ChevronDown className="size-3" />
           </div>
           <div className="flex items-center gap-2">
@@ -171,9 +210,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
                 </Button>
                 <div className="hidden text-right sm:block">
                   <p className="text-xs font-medium">{auth.name}</p>
-                  <p className="mt-1 text-[10px] text-muted-foreground">
-                    {auth.role?.replace("_", " ")}
-                  </p>
+                  <p className="mt-1 text-[10px] text-muted-foreground">{roleLabel(auth.role)}</p>
                 </div>
                 <Button
                   variant="ghost"
@@ -192,53 +229,65 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <nav className="border-b border-border">
-        <div className="mx-auto flex max-w-[1600px] overflow-x-auto px-3">
-          <Link
-            to="/"
-            className="nav-link"
-            activeProps={{ className: "nav-link active" }}
-            activeOptions={{ exact: true }}
-          >
-            <LayoutDashboard className="size-4" />
-            Command Center
-          </Link>
-          <Link
-            to="/video-wall"
-            className="nav-link"
-            activeProps={{ className: "nav-link active" }}
-          >
-            <Monitor className="size-4" />
-            Video Wall
-            <span className="text-[10px] text-muted-foreground">{data?.cameras.length ?? 0}</span>
-          </Link>
-          <Link to="/incidents" className="nav-link" activeProps={{ className: "nav-link active" }}>
-            <Bell className="size-4" />
-            Incidents
-            {pending.length > 0 && (
-              <span className="rounded bg-destructive/15 px-1.5 text-[10px] text-destructive">
-                {pending.length}
-              </span>
+      {auth.user && (
+        <nav className="border-b border-border">
+          <div className="mx-auto flex max-w-[1600px] overflow-x-auto px-3">
+            <Link
+              to="/"
+              className="nav-link"
+              activeProps={{ className: "nav-link active" }}
+              activeOptions={{ exact: true }}
+            >
+              <LayoutDashboard className="size-4" />
+              Command Center
+            </Link>
+            <Link
+              to="/video-wall"
+              className="nav-link"
+              activeProps={{ className: "nav-link active" }}
+            >
+              <Monitor className="size-4" />
+              Video Wall
+              <span className="text-[10px] text-muted-foreground">{data?.cameras.length ?? 0}</span>
+            </Link>
+            <Link
+              to="/incidents"
+              className="nav-link"
+              activeProps={{ className: "nav-link active" }}
+            >
+              <Bell className="size-4" />
+              Incidents
+              {pending.length > 0 && (
+                <span className="rounded bg-destructive/15 px-1.5 text-[10px] text-destructive">
+                  {pending.length}
+                </span>
+              )}
+            </Link>
+            <Link
+              to="/detection-studio"
+              className="nav-link"
+              activeProps={{ className: "nav-link active" }}
+            >
+              <ScanLine className="size-4" />
+              Detection Studio
+            </Link>
+            <Link
+              to="/sites-cameras"
+              className="nav-link"
+              activeProps={{ className: "nav-link active" }}
+            >
+              <Camera className="size-4" />
+              Sites & Cameras
+            </Link>
+            {auth.role === "admin" && (
+              <Link to="/users" className="nav-link" activeProps={{ className: "nav-link active" }}>
+                <Users className="size-4" />
+                Users
+              </Link>
             )}
-          </Link>
-          <Link
-            to="/detection-studio"
-            className="nav-link"
-            activeProps={{ className: "nav-link active" }}
-          >
-            <ScanLine className="size-4" />
-            Detection Studio
-          </Link>
-          <Link
-            to="/sites-cameras"
-            className="nav-link"
-            activeProps={{ className: "nav-link active" }}
-          >
-            <Camera className="size-4" />
-            Sites & Cameras
-          </Link>
-        </div>
-      </nav>
+          </div>
+        </nav>
+      )}
       {!online && (
         <div className="flex items-center justify-center gap-2 bg-warning/15 py-2 text-xs text-warning">
           <WifiOff className="size-4" />
@@ -250,11 +299,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
         <span>
           Quickapp Vision <span className="mx-2">/</span> Intelligence with human oversight
         </span>
-        <span>
-          {auth.org.startsWith("10000000")
-            ? "Sample data · illustrative snapshots"
-            : "Workspace data · private snapshots"}
-        </span>
+        <span>Workspace data · private snapshots</span>
       </footer>
       <Sheet open={notifications} onOpenChange={setNotifications}>
         <SheetContent className="w-full sm:max-w-md">

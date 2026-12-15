@@ -1,27 +1,5 @@
-import { queryOptions } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
 import { cameraHealth } from "./rules";
-export const DEMO_ORG = "10000000-0000-4000-8000-000000000001";
-export const getDemo = createServerFn({ method: "GET" }).handler(async () => {
-  const url = process.env["SUPABASE_URL"],
-    key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-  if (!url || !key) throw new Error("Cloud unavailable");
-  const client = createClient<Database>(url, key, {
-    auth: { persistSession: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-  return readWorkspace(client, DEMO_ORG);
-});
 export async function readWorkspace(client: typeof supabase, org: string) {
   const [sites, cameras, detections, incidents, assignments, priorities, packs, primitives] =
     await Promise.all([
@@ -55,22 +33,29 @@ export async function readWorkspace(client: typeof supabase, org: string) {
     primitives,
   ])
     if (r.error) throw new Error(r.error.message);
+  // Sample cameras and incidents (demo_image set) that older workspaces copied from the demo
+  // are never shown, nor sites that only hold sample cameras.
+  const allCameras = cameras.data ?? [],
+    sampleCameras = new Set(allCameras.filter((c) => c.demo_image).map((c) => c.id)),
+    realSites = new Set(allCameras.filter((c) => !c.demo_image).map((c) => c.site_id));
   return {
-    sites: sites.data ?? [],
-    cameras: (cameras.data ?? []).map((camera) =>
-      camera.demo_image ? camera : { ...camera, status: cameraHealth(camera.last_frame_at, camera.sampling_interval_sec) },
+    sites: (sites.data ?? []).filter(
+      (s) => realSites.has(s.id) || !allCameras.some((c) => c.site_id === s.id),
     ),
+    cameras: allCameras
+      .filter((c) => !c.demo_image)
+      .map((camera) => ({
+        ...camera,
+        status: cameraHealth(camera.last_frame_at, camera.sampling_interval_sec),
+      })),
     detections: detections.data ?? [],
-    incidents: incidents.data ?? [],
-    assignments: assignments.data ?? [],
+    incidents: (incidents.data ?? []).filter(
+      (i) => !i.demo_image && !sampleCameras.has(i.camera_id),
+    ),
+    assignments: (assignments.data ?? []).filter((a) => !sampleCameras.has(a.camera_id)),
     priorities: priorities.data?.[0]?.goals ?? {},
     packs: packs.data ?? [],
     primitives: primitives.data ?? [],
   };
 }
 export type Workspace = Awaited<ReturnType<typeof readWorkspace>>;
-export const demoOptions = queryOptions({
-  queryKey: ["vision", DEMO_ORG],
-  queryFn: () => getDemo(),
-  staleTime: 30_000,
-});

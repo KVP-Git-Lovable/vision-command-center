@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { readWorkspace, demoOptions, DEMO_ORG, getDemo } from "@/lib/vision/data";
+import { readWorkspace } from "@/lib/vision/data";
 import { useVisionAuth } from "./auth";
-import warehouse from "@/assets/vision-warehouse.asset.json";
-import retail from "@/assets/vision-retail.asset.json";
 import { Camera } from "lucide-react";
 export function useWorkspace() {
   const { org } = useVisionAuth();
   return useQuery({
-    ...demoOptions,
     queryKey: ["vision", org],
-    queryFn: () => (org === DEMO_ORG ? getDemo() : readWorkspace(supabase, org)),
+    queryFn: () => readWorkspace(supabase, org),
+    enabled: !!org,
+    staleTime: 30_000,
   });
 }
 export function Severity({ value }: { value: string }) {
@@ -19,12 +18,10 @@ export function Severity({ value }: { value: string }) {
 }
 export function CameraImage({
   path,
-  demo,
   bucket = "incident-snapshots",
   className = "camera-image",
 }: {
   path?: string | null;
-  demo?: string | null;
   bucket?: string;
   className?: string;
 }) {
@@ -38,16 +35,16 @@ export function CameraImage({
         .then(({ data }) => {
           if (mounted) setUrl(data?.signedUrl ?? "");
         });
-    else setUrl(demo === "retail" ? retail.url : demo === "warehouse" ? warehouse.url : "");
+    else setUrl("");
     return () => {
       mounted = false;
     };
-  }, [path, demo, bucket]);
+  }, [path, bucket]);
   return url ? (
     <img
       className={className}
       src={url}
-      alt={demo ? "Illustrative demo CCTV snapshot" : "Camera snapshot"}
+      alt="Camera snapshot"
     />
   ) : (
     <div className={`${className} flex items-center justify-center bg-muted text-muted-foreground`}>
