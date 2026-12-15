@@ -6,6 +6,9 @@ import { fetchIceServers } from "@/lib/vision/ice-servers";
 
 type State = "connecting" | "live" | "error";
 
+/** Viewer passes last 5 minutes; HLS playback renews its pass every 4. */
+const TOKEN_REFRESH_MS = 4 * 60 * 1000;
+
 /**
  * Plays one camera live from MediaMTX: WebRTC (WHEP) first, HLS as fallback where the
  * browser can play HLS natively. Until video arrives (or if it fails) it shows `fallback`,
@@ -40,6 +43,7 @@ export function LivePlayer({
     let sessionToken = "";
     let failTimer: number | undefined;
     let hls: import("hls.js").default | null = null;
+    let refreshTimer: number | undefined;
 
     const fail = (reason: string) => {
       if (cancelled) return;
@@ -58,10 +62,20 @@ export function LivePlayer({
       const { default: Hls } = await import("hls.js");
       if (cancelled) return;
       if (Hls.isSupported()) {
+        // MediaMTX checks the pass on every HLS request, and passes last 5 minutes, so a
+        // tile that keeps playing must swap in a fresh pass before the old one runs out.
+        let current = token;
+        refreshTimer = window.setInterval(() => {
+          tokenFn({ data: { cameraId } })
+            .then((next) => {
+              if (!cancelled) current = next.token;
+            })
+            .catch(() => undefined);
+        }, TOKEN_REFRESH_MS);
         hls = new Hls({
           lowLatencyMode: true,
           liveSyncDurationCount: 2,
-          xhrSetup: (xhr) => xhr.setRequestHeader("Authorization", `Bearer ${token}`),
+          xhrSetup: (xhr) => xhr.setRequestHeader("Authorization", `Bearer ${current}`),
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) fail(`${reason} · HLS ${data.details}`);
@@ -157,6 +171,7 @@ export function LivePlayer({
     return () => {
       cancelled = true;
       window.clearTimeout(failTimer);
+      window.clearInterval(refreshTimer);
       hls?.destroy();
       pc?.close();
       if (sessionUrl)
