@@ -111,6 +111,10 @@ function startCamera(camera, config, workers) {
   let sending = false;
   let stopped = false;
   const counts = { day: "", frames: 0 };
+  // ffmpeg's fps filter can emit back-to-back frames after a stream hiccup;
+  // never send the same camera more often than its sampling interval.
+  const minGapMs = Math.max(5, Number(camera.sampling_interval_sec ?? 5)) * 1000 * 0.8;
+  let lastQueuedAt = 0;
   async function drain() {
     if (sending) return;
     sending = true;
@@ -125,6 +129,7 @@ function startCamera(camera, config, workers) {
   child.stdout.on("data", (chunk) => {
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
+      if (Date.now() - lastQueuedAt < minGapMs) continue;
       const day = new Date().toLocaleDateString("en-CA", { timeZone: config.timezone ?? "Asia/Kolkata" });
       if (counts.day !== day) { counts.day = day; counts.frames = 0; }
       if (counts.frames >= Number(camera.daily_check_limit ?? 17280)) {
@@ -133,6 +138,7 @@ function startCamera(camera, config, workers) {
         continue;
       }
       counts.frames += 1;
+      lastQueuedAt = Date.now();
       pending = frame;
       void drain();
     }
