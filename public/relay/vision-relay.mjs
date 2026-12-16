@@ -40,7 +40,8 @@ export function ffmpegArgs(camera, heartbeatSec = 60) {
   const interval = Math.max(5, Number(camera.sampling_interval_sec ?? 5));
   const source = camera.source;
   const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
-  const filter = `fps=1/${interval},scale=960:-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,${Math.max(15, heartbeatSec)})+gt(scene,0.008)'`;
+  const maxWidth = Math.min(3840, Math.max(320, Number(camera.max_width ?? 960)));
+  const filter = `fps=1/${interval},scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,${Math.max(15, heartbeatSec)})+gt(scene,0.008)'`;
   return [
     "-hide_banner", "-loglevel", "error",
     ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
