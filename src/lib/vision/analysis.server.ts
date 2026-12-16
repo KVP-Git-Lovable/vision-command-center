@@ -113,6 +113,7 @@ export async function analyzeCamera(
   cameraId: string,
   frame: string,
   userId: string | null,
+  options: { urgent?: boolean } = {},
 ) {
   const start = Date.now();
   const { data: camera, error } = await client
@@ -202,7 +203,9 @@ export async function analyzeCamera(
     cameraSpend: usage.camera_cost,
     windowFraction: windowFraction(camera.monitoring_start, camera.monitoring_end, new Date(), timezone),
     nextCost: skipFirstLook ? FULL_CHECK_COST : FIRST_LOOK_COST,
-    priority: skipFirstLook,
+    // Movement in a watched area (e.g. a door) is checked at once: it skips the
+    // even pacing but never the daily budget stop.
+    priority: skipFirstLook || options.urgent === true,
   });
   if (gate !== "ok") {
     await recordUsage(supabaseAdmin, camera.id, { held: 1 });
