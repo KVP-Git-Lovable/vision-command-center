@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ffmpegArgs, JpegStreamParser, withinMonitoringHours } from "../../public/relay/vision-relay.mjs";
+import { ffmpegArgs, frameDiff, JpegStreamParser, motionArgs, motionRegion, withinMonitoringHours } from "../../public/relay/vision-relay.mjs";
 
  describe("Vision Relay", () => {
   it("extracts complete JPEG frames when network chunks split them", () => {
@@ -22,5 +22,13 @@ import { ffmpegArgs, JpegStreamParser, withinMonitoringHours } from "../../publi
     expect(withinMonitoringHours(atNoonUtc, "Asia/Kolkata", "08:00", "18:00")).toBe(true);
     expect(withinMonitoringHours(new Date("2026-12-10T13:00:00Z"), "Asia/Kolkata", "18:00", "06:00")).toBe(true);
     expect(withinMonitoringHours(atNoonUtc, "UTC", "18:00", "06:00")).toBe(false);
+  });
+  it("watches only a door region and lets the relay pace those pictures", () => {
+    const camera = { source: "rtsp://127.0.0.1:8554/cam1", sampling_interval_sec: 5, motion_region: [0.5, 0.25, 0.25, 0.5] };
+    expect(motionRegion(camera)).toEqual([0.5, 0.25, 0.25, 0.5]);
+    expect(motionRegion({ motion_region: [0.9, 0, 0.5, 0.5] })).toBeNull();
+    expect(motionArgs(camera).join(" ")).toContain("crop=iw*0.25:ih*0.5:iw*0.5:ih*0.25");
+    expect(ffmpegArgs(camera, 60).join(" ")).not.toContain("select=");
+    expect(frameDiff(Buffer.from([0, 10, 20]), Buffer.from([3, 10, 26]))).toBe(3);
   });
 });

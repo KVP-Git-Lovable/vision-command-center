@@ -40,7 +40,12 @@ export function ffmpegArgs(camera, heartbeatSec = 60) {
   const interval = Math.max(5, Number(camera.sampling_interval_sec ?? 5));
   const source = camera.source;
   const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
-  const filter = `fps=1/${interval},scale=960:-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,${Math.max(15, heartbeatSec)})+gt(scene,0.008)'`;
+  const maxWidth = Math.min(3840, Math.max(320, Number(camera.max_width ?? 960)));
+  // A camera with a door/motion region hands every second's picture to the relay,
+  // which decides itself when to send (see startCamera).
+  const filter = motionRegion(camera)
+    ? `fps=1,scale='min(${maxWidth},iw)':-2`
+    : `fps=1/${interval},scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,${Math.max(15, Number(camera.heartbeat_sec ?? heartbeatSec))})+gt(scene,0.008)'`;
   return [
     "-hide_banner", "-loglevel", "error",
     ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
@@ -48,6 +53,37 @@ export function ffmpegArgs(camera, heartbeatSec = 60) {
     "-an", "-vf", filter,
     "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
   ];
+}
+
+export const MOTION_SIZE = 48;
+
+/** [x, y, width, height] as fractions of the picture, or null. */
+export function motionRegion(camera) {
+  const r = camera.motion_region;
+  if (!Array.isArray(r) || r.length !== 4) return null;
+  const [x, y, w, h] = r.map(Number);
+  if (![x, y, w, h].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) || w < 0.02 || h < 0.02 || x + w > 1.001 || y + h > 1.001) return null;
+  return [x, y, w, h];
+}
+
+export function motionArgs(camera) {
+  const [x, y, w, h] = motionRegion(camera);
+  const source = camera.source;
+  const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
+  return [
+    "-hide_banner", "-loglevel", "error",
+    ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
+    "-i", source,
+    "-an", "-vf", `fps=4,crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=${MOTION_SIZE}:${MOTION_SIZE},format=gray`,
+    "-f", "rawvideo", "pipe:1",
+  ];
+}
+
+/** Mean absolute difference (0-255) between two grey pictures of the same size. */
+export function frameDiff(a, b) {
+  let total = 0;
+  for (let i = 0; i < a.length; i += 1) total += Math.abs(a[i] - b[i]);
+  return total / a.length;
 }
 
 function log(value) {
@@ -59,20 +95,20 @@ async function readJson(response) {
   try { return JSON.parse(text); } catch { return { error: text.slice(0, 200) }; }
 }
 
-export async function sendFrame(config, camera, jpeg) {
+export async function sendFrame(config, camera, jpeg, urgent = false) {
   if (config.dryRun) {
-    log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length });
+    log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length, ...(urgent ? { urgent } : {}) });
     return { disposition: "dry_run" };
   }
   const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/ingest`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
-    body: JSON.stringify({ cameraId: camera.id, capturedAt: new Date().toISOString(), frame: `data:image/jpeg;base64,${jpeg.toString("base64")}` }),
+    body: JSON.stringify({ cameraId: camera.id, capturedAt: new Date().toISOString(), frame: `data:image/jpeg;base64,${jpeg.toString("base64")}`, ...(urgent ? { urgent: true } : {}) }),
     signal: AbortSignal.timeout(30000),
   });
   const result = await readJson(response);
   if (!response.ok) throw new Error(result.error ?? `Ingest returned ${response.status}`);
-  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs });
+  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs, ...(urgent ? { trigger: "motion" } : {}) });
   return result;
 }
 
@@ -110,20 +146,67 @@ function startCamera(camera, config, workers) {
   let sending = false;
   let stopped = false;
   const counts = { day: "", frames: 0 };
+  // ffmpeg's fps filter can emit back-to-back frames after a stream hiccup;
+  // never send the same camera more often than its sampling interval.
+  const minGapMs = Math.max(5, Number(camera.sampling_interval_sec ?? 5)) * 1000 * 0.8;
+  let lastQueuedAt = 0;
   async function drain() {
     if (sending) return;
     sending = true;
     while (pending) {
-      const frame = pending;
+      const { frame, urgent } = pending;
       pending = null;
-      try { await sendFrame(config, camera, frame); }
+      try { await sendFrame(config, camera, frame, urgent); }
       catch (error) { log({ camera: camera.name, event: "ingest_error", message: error instanceof Error ? error.message : String(error) }); }
     }
     sending = false;
   }
+  // Door/motion watch: a second, tiny reader looks only at the region and
+  // marks movement; pictures taken during movement are sent at once as urgent.
+  const region = motionRegion(camera);
+  const threshold = Number(camera.motion_threshold ?? 6);
+  const heartbeatMs = Math.max(15, Number(camera.heartbeat_sec ?? config.heartbeatSec ?? 60)) * 1000;
+  let lastMotionAt = 0;
+  const urgentTimes = [];
+  let motionChild = null;
+  if (region) {
+    motionChild = spawn(config.ffmpegPath ?? "ffmpeg", motionArgs(camera), { stdio: ["ignore", "pipe", "pipe"] });
+    const size = MOTION_SIZE * MOTION_SIZE;
+    let buffer = Buffer.alloc(0);
+    let previous = null;
+    motionChild.stdout.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= size) {
+        const current = buffer.subarray(0, size);
+        buffer = buffer.subarray(size);
+        if (previous) {
+          const diff = frameDiff(previous, current);
+          if (diff >= threshold) {
+            if (Date.now() - lastMotionAt > 5000) log({ camera: camera.name, event: "motion", score: Math.round(diff * 10) / 10 });
+            lastMotionAt = Date.now();
+          }
+        }
+        previous = Buffer.from(current);
+      }
+    });
+    motionChild.stderr.on("data", () => {});
+    motionChild.on("error", (error) => log({ camera: camera.name, event: "motion_process_error", message: error.message }));
+    motionChild.on("exit", () => { if (!stopped) child.kill("SIGTERM"); });
+  }
+  function shouldSend(now) {
+    if (!region) return now - lastQueuedAt >= minGapMs ? "normal" : null;
+    while (urgentTimes.length && now - urgentTimes[0] > 60000) urgentTimes.shift();
+    if (now - lastMotionAt < 4000 && now - lastQueuedAt >= 3000 && urgentTimes.length < 8) {
+      urgentTimes.push(now);
+      return "urgent";
+    }
+    return now - lastQueuedAt >= heartbeatMs ? "normal" : null;
+  }
   child.stdout.on("data", (chunk) => {
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
+      const kind = shouldSend(Date.now());
+      if (!kind) continue;
       const day = new Date().toLocaleDateString("en-CA", { timeZone: config.timezone ?? "Asia/Kolkata" });
       if (counts.day !== day) { counts.day = day; counts.frames = 0; }
       if (counts.frames >= Number(camera.daily_check_limit ?? 17280)) {
@@ -132,7 +215,8 @@ function startCamera(camera, config, workers) {
         continue;
       }
       counts.frames += 1;
-      pending = frame;
+      lastQueuedAt = Date.now();
+      pending = { frame, urgent: kind === "urgent" };
       void drain();
     }
   });
@@ -141,12 +225,13 @@ function startCamera(camera, config, workers) {
   child.on("exit", (code) => {
     if (stopped) return;
     log({ camera: camera.name, event: "source_stopped", code });
+    motionChild?.kill("SIGTERM");
     const timer = setTimeout(() => { workers.delete(worker); startCamera(camera, config, workers); }, 5000);
     timer.unref();
   });
-  const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); } };
+  const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
   workers.add(worker);
-  log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5 });
+  log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5, ...(region ? { motion_region: region } : {}) });
 }
 
 async function main() {

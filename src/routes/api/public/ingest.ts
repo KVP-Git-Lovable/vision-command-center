@@ -9,6 +9,8 @@ const payloadSchema = z.object({
     .max(5_000_000)
     .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/),
   capturedAt: z.iso.datetime().optional(),
+  /** Sent by the relay when movement was seen in a camera's watched area (e.g. a door). */
+  urgent: z.boolean().optional(),
 });
 
 export const Route = createFileRoute("/api/public/ingest")({
@@ -44,7 +46,9 @@ export const Route = createFileRoute("/api/public/ingest")({
             return Response.json({ error: reason }, { status: 403 });
           }
           const { analyzeCamera } = await import("@/lib/vision/analysis.server");
-          const result = await analyzeCamera(supabaseAdmin, payload.cameraId, payload.frame, null);
+          const result = await analyzeCamera(supabaseAdmin, payload.cameraId, payload.frame, null, {
+            urgent: payload.urgent === true,
+          });
           await supabaseAdmin
             .from("edge_gateways")
             .update({ last_rejection_reason: null })

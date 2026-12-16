@@ -231,6 +231,7 @@ function Sites() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" asChild><a href="/relay/vision-relay.mjs" download><Download /> Download relay</a></Button>
+                  <Button size="sm" variant="outline" asChild><a href="/relay/start-relay.cmd" download><Download /> Windows starter</a></Button>
                   <Button size="sm" variant="outline" disabled={!secrets[s.id]} onClick={() => downloadSettings(s.id)}><Download /> Settings</Button>
                   <Button size="sm" variant="outline" disabled={provisioning === s.id} onClick={() => requireAdmin(() => void createKey(s.id))}>
                     {relay ? <RefreshCw /> : <KeyRound />} {provisioning === s.id ? "Preparing…" : relay ? "Rotate key" : "Create site key"}
