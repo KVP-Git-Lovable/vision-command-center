@@ -300,7 +300,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
         <span>Workspace data · private snapshots</span>
       </footer>
       <Sheet open={notifications} onOpenChange={setNotifications}>
-        <SheetContent className="w-full sm:max-w-md">
+        <SheetContent className="max-w-2xl">
           <SheetTitle>Notifications</SheetTitle>
           <SheetDescription>{pending.length} incidents awaiting review</SheetDescription>
           <div className="mt-6 space-y-5">
@@ -322,7 +322,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
         </SheetContent>
       </Sheet>
       <Sheet open={settings} onOpenChange={setSettings}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent className="max-w-2xl">
           <SheetTitle>Workspace settings</SheetTitle>
           <SheetDescription>Profile, team access and email alerts</SheetDescription>
           <SettingsPanel />
