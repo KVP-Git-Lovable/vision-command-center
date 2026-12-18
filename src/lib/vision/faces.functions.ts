@@ -136,3 +136,17 @@ export const latestCameraPicture = createServerFn({ method: "GET" })
       .createSignedUrl(camera.last_snapshot_path, 300);
     return { url: signed?.signedUrl ?? null, at: camera.last_frame_at };
   });
+
+/** Allowed-people photos for an incident's reference panel; any member who can see the camera. */
+export const viewAllowedFaces = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(cameraInput)
+  .handler(async ({ data, context }) => {
+    const { data: camera } = await context.supabase
+      .from("cameras")
+      .select("id,organization_id,site_id")
+      .eq("id", data.cameraId)
+      .single();
+    if (!camera) return [];
+    return listFaces(camera);
+  });

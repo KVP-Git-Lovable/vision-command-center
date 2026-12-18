@@ -166,8 +166,8 @@ export function isHarmlessFfmpegNoise(message) {
   return message.split(/\r?\n/).every((line) => !line.trim() || /Could not find ref with POC|Error constructing the frame RPS|PPS id out of range|Skipping invalid undecodable NALU/.test(line));
 }
 
-export async function sendFrame(config, camera, jpeg, urgent = false) {
-  const faces = await faceReport(config, camera, jpeg);
+export async function sendFrame(config, camera, jpeg, urgent = false, knownFaces = undefined) {
+  const faces = knownFaces ?? await faceReport(config, camera, jpeg);
   if (config.dryRun) {
     log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length, ...(urgent ? { urgent } : {}), ...(faces ? { faces } : {}) });
     return { disposition: "dry_run" };
@@ -226,9 +226,9 @@ function startCamera(camera, config, workers) {
     if (sending) return;
     sending = true;
     while (pending) {
-      const { frame, urgent } = pending;
+      const { frame, urgent, faces } = pending;
       pending = null;
-      try { await sendFrame(config, camera, frame, urgent); }
+      try { await sendFrame(config, camera, frame, urgent, faces); }
       catch (error) { log({ camera: camera.name, event: "ingest_error", message: error instanceof Error ? error.message : String(error) }); }
     }
     sending = false;
@@ -274,10 +274,58 @@ function startCamera(camera, config, workers) {
     }
     return now - lastQueuedAt >= heartbeatMs ? "normal" : null;
   }
+  // Face watch: when movement starts at a camera with a face check, look at
+  // every picture for a few seconds before deciding, so a face that turns
+  // towards the camera a moment later is still caught. The first picture with
+  // a face (allowed or not) is sent at once; with no face by the end, the
+  // picture taken during the latest movement is sent.
+  const faceWaitMs = Math.max(0, Number(camera.face_wait_sec ?? config.faceWaitSec ?? 12)) * 1000;
+  let watch = null;
+  let watchBusy = false;
+  let lastWatchEndAt = 0;
+  function queue(frame, urgent, faces) {
+    const now = Date.now();
+    lastQueuedAt = now;
+    if (urgent) urgentTimes.push(now);
+    counts.frames += 1;
+    pending = { frame, urgent, faces };
+    void drain();
+  }
+  function endWatch(frame, report, reason) {
+    log({ camera: camera.name, event: "face_watch_done", reason, seconds: Math.round((Date.now() - watch.start) / 1000) });
+    watch = null;
+    lastWatchEndAt = Date.now();
+    if (frame) queue(frame, true, report);
+  }
+  async function checkWatchFrame(frame) {
+    const report = await faceReport(config, camera, frame);
+    if (!watch) return;
+    if (report && (report.authorized?.length || report.unknown)) return endWatch(frame, report, report.unknown ? "unknown_face" : "allowed_face");
+    if (report?.authorized_recently) return endWatch(frame, report, "allowed_recently");
+    if (Date.now() - watch.start >= faceWaitMs) return endWatch(watch.motionFrame ?? frame, report, "no_face");
+  }
   child.stdout.on("data", (chunk) => {
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
-      const kind = shouldSend(Date.now());
+      const now = Date.now();
+      if (region && faceWaitMs > 0 && faceSets.get(camera.id)?.people.length) {
+        const moving = now - lastMotionAt < 4000;
+        if (!watch && moving && now - lastWatchEndAt > 30000) {
+          watch = { start: now, motionFrame: null };
+          log({ camera: camera.name, event: "face_watch_started", seconds: faceWaitMs / 1000 });
+        }
+        if (watch) {
+          if (now - lastMotionAt < 1500) watch.motionFrame = Buffer.from(frame);
+          if (!watchBusy) {
+            watchBusy = true;
+            void checkWatchFrame(Buffer.from(frame))
+              .catch((error) => log({ camera: camera.name, event: "face_watch_error", message: error instanceof Error ? error.message : String(error) }))
+              .finally(() => { watchBusy = false; });
+          }
+          continue;
+        }
+      }
+      const kind = shouldSend(now);
       if (!kind) continue;
       const day = new Date().toLocaleDateString("en-CA", { timeZone: config.timezone ?? "Asia/Kolkata" });
       if (counts.day !== day) { counts.day = day; counts.frames = 0; }
