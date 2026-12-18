@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ScanFace, Trash2, Upload } from "lucide-react";
+import { Camera, Cctv, RefreshCw, ScanFace, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { addAllowedFace, listAllowedFaces, removeAllowedFace } from "@/lib/vision/faces.functions";
+import {
+  addAllowedFace,
+  latestCameraPicture,
+  listAllowedFaces,
+  removeAllowedFace,
+} from "@/lib/vision/faces.functions";
 
 /** Reads a picture file and returns a JPEG data URL no wider or taller than 1024 px. */
 async function photoAsJpeg(file: File) {
@@ -37,26 +42,34 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
   const key = ["allowed-faces", cameraId];
   const faces = useQuery({ queryKey: key, queryFn: () => list({ data: { cameraId } }) });
   const [name, setName] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"webcam" | "camera" | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  async function upload() {
-    if (!file || name.trim().length < 2) {
-      toast.error("Add the person's name and a photo");
-      return;
+  async function save(photo?: string) {
+    if (name.trim().length < 2) {
+      toast.error("Type the person's name first");
+      return false;
     }
     setBusy(true);
     try {
-      const photo = await photoAsJpeg(file);
-      qc.setQueryData(key, await add({ data: { cameraId, name: name.trim(), photo } }));
+      qc.setQueryData(key, await add({ data: { cameraId, name: name.trim(), ...(photo ? { photo } : {}) } }));
       setName("");
-      setFile(null);
+      setMode(null);
       toast.success("Photo added. The relay picks it up within a minute.");
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Photo could not be added");
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function fromFile(file: File | undefined) {
+    if (!file) return;
+    await save(await photoAsJpeg(file));
+    if (fileInput.current) fileInput.current.value = "";
   }
 
   return (
@@ -64,7 +77,7 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
       <p className="flex items-center gap-2 text-xs"><ScanFace className="size-4 text-primary" /> Allowed people (face check)</p>
       <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
         Used by an "Unknown person (face check)" rule on this camera: anyone whose face does not match these photos raises an incident.
-        Use a clear, front-facing photo, ideally taken by this camera. Faces are matched on the office PC by the Vision Relay.
+        Type the name, then take the picture from this camera (best), with your device's camera, or upload one. Face the camera, good light. Faces are matched on the office PC by the Vision Relay.
       </p>
       {faces.isError && <p className="mt-2 text-[10px] text-destructive">{faces.error instanceof Error ? faces.error.message : "Photos unavailable"}</p>}
       <div className="mt-3 flex flex-wrap gap-3">
@@ -83,8 +96,86 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
       </div>
       <div className="mt-3 grid gap-2">
         <input placeholder="Person's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
-        <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void upload()}><Upload /> {busy ? "Adding…" : "Add photo"}</Button>
+        <div className="grid grid-cols-3 gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setMode(mode === "camera" ? null : "camera")} title="Use the latest picture from this CCTV camera"><Cctv /> From camera</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setMode(mode === "webcam" ? null : "webcam")} title="Take a photo with this computer's or phone's camera"><Camera /> Take photo</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}><Upload /> Upload</Button>
+        </div>
+        <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => void fromFile(e.target.files?.[0])} />
+        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onClose={() => setMode(null)} />}
+        {mode === "webcam" && <Webcam busy={busy} onUse={(photo) => void save(photo)} onClose={() => setMode(null)} />}
+      </div>
+    </div>
+  );
+}
+
+/** The CCTV camera's latest picture, refreshed every few seconds. */
+function CameraPicture({ cameraId, busy, onUse, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onClose: () => void }) {
+  const latest = useServerFn(latestCameraPicture);
+  const picture = useQuery({
+    queryKey: ["latest-camera-picture", cameraId],
+    queryFn: () => latest({ data: { cameraId } }),
+    refetchInterval: 5000,
+  });
+  return (
+    <div className="rounded border p-2">
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span>Ask the person to stand facing the camera (movement at the door sends a fresh picture).{picture.data?.at ? ` Picture from ${new Date(picture.data.at).toLocaleTimeString()}.` : ""}</span>
+        <span className="flex shrink-0">
+          <Button type="button" size="icon" variant="ghost" title="Refresh" onClick={() => void picture.refetch()}><RefreshCw /></Button>
+          <Button type="button" size="icon" variant="ghost" title="Close" onClick={onClose}><X /></Button>
+        </span>
+      </div>
+      {picture.data?.url
+        ? <img src={picture.data.url} alt="Latest camera picture" className="mt-2 w-full rounded" />
+        : <p className="mt-2 text-[10px] text-muted-foreground">{picture.isLoading ? "Loading…" : "This camera has not sent a picture yet. Check that the Vision Relay is running."}</p>}
+      <Button type="button" size="sm" className="mt-2 w-full" disabled={busy || !picture.data?.url} onClick={onUse}>{busy ? "Adding…" : "Use this picture"}</Button>
+    </div>
+  );
+}
+
+/** Live view from this device's camera with a capture button. */
+function Webcam({ busy, onUse, onClose }: { busy: boolean; onUse: (photo: string) => void; onClose: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState("");
+  const [shot, setShot] = useState<string | null>(null);
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+      .then((s) => {
+        if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream = s;
+        if (video.current) { video.current.srcObject = s; void video.current.play(); }
+      })
+      .catch(() => setError("Camera not available. Allow camera access in the browser, or use Upload."));
+    if (!navigator.mediaDevices) setError("This browser cannot open a camera here. Use Upload instead.");
+    return () => { cancelled = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, []);
+  function capture() {
+    const v = video.current;
+    if (!v || !v.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    canvas.getContext("2d")?.drawImage(v, 0, 0);
+    setShot(canvas.toDataURL("image/jpeg", 0.9));
+  }
+  return (
+    <div className="rounded border p-2">
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span>Face the camera in good light, no cap or sunglasses.</span>
+        <Button type="button" size="icon" variant="ghost" title="Close" onClick={onClose}><X /></Button>
+      </div>
+      {error && <p className="mt-2 text-[10px] text-destructive">{error}</p>}
+      {shot && <img src={shot} alt="Captured photo" className="mt-2 w-full rounded" />}
+      <video ref={video} playsInline muted className={`mt-2 w-full rounded bg-black ${shot ? "hidden" : ""}`} />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {shot
+          ? <Button type="button" size="sm" variant="outline" onClick={() => setShot(null)}>Retake</Button>
+          : <Button type="button" size="sm" variant="outline" disabled={!!error} onClick={capture}><Camera /> Capture</Button>}
+        <Button type="button" size="sm" disabled={busy || !shot} onClick={() => shot && onUse(shot)}>{busy ? "Adding…" : "Use this photo"}</Button>
       </div>
     </div>
   );
