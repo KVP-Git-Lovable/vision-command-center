@@ -30,6 +30,15 @@ For a local capture test without sending frames, set `"dryRun": true` in the set
 4. Double-click `start-relay.cmd`. Lines with `frame_checked` mean pictures are reaching the AI checks.
 5. To start it at sign-in: `schtasks /Create /TN "Vision Relay" /SC ONLOGON /TR "\"C:\path\to\start-relay.cmd\"" /F`.
 
+## Face check (only allowed people in an area)
+Use it for a room such as a server room where only some people may enter. Face matching runs on this computer; no picture goes to an outside face recognition service.
+1. Put `face-check.mjs` and `package.json` (Sites & Cameras > Vision Relay > **Face check files**) in the relay folder next to `vision-relay.mjs`. `start-relay.cmd` runs `npm install` once (about 330 MB, pure JavaScript, no build tools); without the starter, run `npm install` in that folder yourself.
+2. In the app, open the camera's **Configure** sheet and add a photo and name for each allowed person under **Allowed people (face check)**. A clear, front-facing photo works best; a still from this same camera works better than a phone selfie. Two or three photos per person (different angles) make matching more reliable.
+3. Assign a rule of type **Unknown person (face check)** to the camera and switch it on.
+4. Faces in CCTV pictures are small: add `"max_width": 1920` to this camera in the settings file and use the camera's main stream if the face is still under about 60 px. Each picture is searched in five overlapping parts, which takes 1 to 4 seconds on a normal office PC.
+
+How it decides: when someone is seen, the relay compares each face with the allowed photos. A recognised allowed person keeps the rule quiet for 3 minutes; a face clearly not on the list, or a person whose face cannot be confirmed, raises an incident whose summary says which. Relay log lines `face_check_ready` and `faces` show it working. Optional per-camera tuning in the settings file: `face_match_distance` (default 0.55, higher accepts more), `face_unknown_distance` (default 0.65) and `face_min_px` (default 56, smallest face width called unknown).
+
 ## Container
 Keep `Dockerfile` and `vision-relay.mjs` together, then run:
 

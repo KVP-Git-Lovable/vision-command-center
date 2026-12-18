@@ -15,6 +15,7 @@ import {
   windowFraction,
 } from "./rules";
 import { lovableVision } from "./model.server";
+import { FACE_RULE_PRIMITIVE, faceOutcome, type FaceReport } from "./faces";
 
 type Camera = Database["public"]["Tables"]["cameras"]["Row"];
 
@@ -113,7 +114,7 @@ export async function analyzeCamera(
   cameraId: string,
   frame: string,
   userId: string | null,
-  options: { urgent?: boolean } = {},
+  options: { urgent?: boolean; faces?: FaceReport | undefined } = {},
 ) {
   const start = Date.now();
   const { data: camera, error } = await client
@@ -170,7 +171,24 @@ export async function analyzeCamera(
     .in("id", ids)
     .eq("is_active", true)
     .limit(100);
-  const detections = (rows ?? []).filter((d) => scheduleActive(d.schedule, new Date(), timezone));
+  let detections = (rows ?? []).filter((d) => scheduleActive(d.schedule, new Date(), timezone));
+  // Face check (allowed people only): the on-site relay compares faces with
+  // the allowed photos; the AI model only decides whether a person is present.
+  const faceRules = detections.filter((d) => d.primitive === FACE_RULE_PRIMITIVE);
+  const face = faceRules.length ? faceOutcome(options.faces) : null;
+  if (face?.state === "allowed") {
+    detections = detections.filter((d) => d.primitive !== FACE_RULE_PRIMITIVE);
+    if (!detections.length) {
+      await logCheck(supabaseAdmin, camera, {
+        model: "face_check",
+        cost_estimate: 0,
+        disposition: "clear",
+        raw_json: { message: face.note, face_check: options.faces ?? null },
+      });
+      await recordUsage(supabaseAdmin, camera.id, {});
+      return clearResult("clear", start, face.note);
+    }
+  }
   if (!detections.length) {
     const message = "No detections are active in the current schedule";
     await logCheck(supabaseAdmin, camera, {
@@ -195,7 +213,7 @@ export async function analyzeCamera(
   const last = lastCheck?.[0];
   const confirming =
     last?.disposition === "pending" && Date.now() - new Date(last.checked_at).getTime() < 120_000;
-  const skipFirstLook = manual || confirming;
+  const skipFirstLook = manual || confirming || face?.state === "stranger";
   const gate = aiGate({
     budget: usage.budget,
     cameras: usage.cameras,
@@ -296,11 +314,16 @@ export async function analyzeCamera(
     return parsed.success ? [{ verdict: parsed.data, at: new Date(p.checked_at).getTime() }] : [];
   });
   let state = detection ? disposition(result.verdict, detection, history, Date.now()) : "clear";
+  if (face && detection?.primitive === FACE_RULE_PRIMITIVE) {
+    result.verdict.summary = `${result.verdict.summary} ${face.note}`.trim();
+    result.verdict.reasoning = `${result.verdict.reasoning}\n${face.note}`;
+  }
+  const faceJson = face ? { face_check: options.faces ?? null } : {};
   await logCheck(supabaseAdmin, camera, {
     model: result.model,
     latency_ms: Date.now() - start,
     cost_estimate: (result.cost ?? FULL_CHECK_COST) + firstLookCost,
-    raw_json: result.verdict,
+    raw_json: { ...result.verdict, ...faceJson },
     disposition: state,
   });
   await recordUsage(supabaseAdmin, camera.id, {
@@ -354,7 +377,7 @@ export async function analyzeCamera(
           summary: result.verdict.summary,
           recommended_action: result.verdict.recommended_action,
           snapshot_path: snapshotPath,
-          raw_json: result.verdict,
+          raw_json: { ...result.verdict, ...faceJson },
           risk_score: score,
         })
         .select("id")

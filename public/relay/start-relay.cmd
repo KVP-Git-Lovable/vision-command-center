@@ -15,6 +15,11 @@ if not defined CFG (
 )
 where node >nul 2>nul || (echo Node.js 22 or newer is not installed. & pause & exit /b 1)
 where ffmpeg >nul 2>nul || (echo ffmpeg is not on PATH. & pause & exit /b 1)
+rem Face check (allowed people only): install its packages once.
+if exist face-check.mjs if exist package.json if not exist node_modules\@vladmandic\face-api (
+  echo Installing face check packages, one time only...
+  call npm install --omit=dev --no-audit --no-fund
+)
 :loop
 echo [%date% %time%] Starting relay with %CFG%
 node vision-relay.mjs "%CFG%"

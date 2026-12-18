@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { authenticateRelay } from "@/lib/vision/relay-auth.server";
+import { FACE_RULE_PRIMITIVE, faceFromFileName, facesFolder } from "@/lib/vision/faces";
 
 export const Route = createFileRoute("/api/public/relay-config")({
   server: {
@@ -28,8 +29,52 @@ export const Route = createFileRoute("/api/public/relay-config")({
           .from("edge_gateways")
           .update({ last_seen_at: new Date().toISOString(), last_rejection_reason: null })
           .eq("id", gateway.id);
+        // Cameras with an active face rule get short-lived links to the photos
+        // of the people allowed there; the relay matches faces on site.
+        const ids = (cameras ?? []).map((c) => c.id);
+        const { data: faceRules } = await supabaseAdmin
+          .from("detections")
+          .select("id")
+          .eq("organization_id", gateway.organization_id)
+          .eq("primitive", FACE_RULE_PRIMITIVE)
+          .eq("is_active", true)
+          .limit(100);
+        const ruleIds = (faceRules ?? []).map((r) => r.id);
+        const { data: faceLinks } =
+          ids.length && ruleIds.length
+            ? await supabaseAdmin
+                .from("camera_detections")
+                .select("camera_id")
+                .in("camera_id", ids)
+                .in("detection_id", ruleIds)
+            : { data: [] as { camera_id: string }[] };
+        const faceCameras = new Set((faceLinks ?? []).map((l) => l.camera_id));
+        const withFaces = await Promise.all(
+          (cameras ?? []).map(async (c) => {
+            if (!faceCameras.has(c.id)) return c;
+            const folder = facesFolder({
+              organization_id: gateway.organization_id,
+              site_id: gateway.site_id,
+              id: c.id,
+            });
+            const { data: files } = await supabaseAdmin.storage
+              .from("baselines")
+              .list(folder, { limit: 20 });
+            const allowed = [];
+            for (const file of files ?? []) {
+              const face = faceFromFileName(file.name);
+              if (!face) continue;
+              const { data: signed } = await supabaseAdmin.storage
+                .from("baselines")
+                .createSignedUrl(`${folder}/${file.name}`, 3600);
+              if (signed?.signedUrl)
+                allowed.push({ id: face.id, name: face.name, url: signed.signedUrl });
+            }
+            return { ...c, allowed_faces: allowed };
+          }),
+        );
         return Response.json(
-          { timezone: site?.timezone ?? "Asia/Kolkata", cameras: cameras ?? [] },
+          { timezone: site?.timezone ?? "Asia/Kolkata", cameras: withFaces },
           { headers: { "cache-control": "no-store" } },
         );
       },

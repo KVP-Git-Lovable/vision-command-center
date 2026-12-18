@@ -95,15 +95,73 @@ async function readJson(response) {
   try { return JSON.parse(text); } catch { return { error: text.slice(0, 200) }; }
 }
 
+// Face check: photos of the people allowed at a camera (set in the app under
+// Sites & Cameras) are turned into face measurements here, once per photo.
+const faceSets = new Map();
+const faceCache = new Map();
+let faceModule = null;
+
+function faceSignature(list) {
+  return (list ?? []).map((f) => f.id).sort().join("|");
+}
+
+async function prepareFaces(camera, config) {
+  const list = Array.isArray(camera.allowed_faces) ? camera.allowed_faces : [];
+  const current = faceSets.get(camera.id);
+  const signature = faceSignature(list);
+  if (!list.length) { faceSets.delete(camera.id); return; }
+  if (current && current.signature === signature) return;
+  try {
+    faceModule ??= await import("./face-check.mjs");
+    const engine = await faceModule.loadFaceEngine();
+    const people = [];
+    for (const face of list) {
+      let descriptor = faceCache.get(face.id);
+      if (descriptor === undefined) {
+        const response = await fetch(face.url, { signal: AbortSignal.timeout(30000) });
+        if (!response.ok) throw new Error(`Photo of ${face.name} could not be downloaded (${response.status})`);
+        descriptor = await faceModule.referenceDescriptor(engine, Buffer.from(await response.arrayBuffer()));
+        faceCache.set(face.id, descriptor);
+        if (!descriptor) log({ camera: camera.name, event: "face_photo_without_face", person: face.name });
+      }
+      if (descriptor) people.push({ name: face.name, descriptor });
+    }
+    faceSets.set(camera.id, { signature, people, state: current?.state ?? {}, engine });
+    log({ camera: camera.name, event: "face_check_ready", people: people.map((p) => p.name) });
+  } catch (error) {
+    log({ camera: camera.name, event: "face_check_unavailable", message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+async function faceReport(config, camera, jpeg) {
+  const set = faceSets.get(camera.id);
+  if (!set) return undefined;
+  if (!set.people.length) return { checked: false, reason: "no_usable_photo" };
+  try {
+    const limits = {
+      matchDistance: camera.face_match_distance ?? config.faceMatchDistance,
+      unknownDistance: camera.face_unknown_distance ?? config.faceUnknownDistance,
+      minUnknownFacePx: camera.face_min_px ?? config.faceMinPx,
+    };
+    const report = await faceModule.checkPicture(set.engine, jpeg, set.people, set.state, limits);
+    if (report.seen) log({ camera: camera.name, event: "faces", seen: report.seen, allowed: report.authorized, unknown: report.unknown, best: report.best_distance });
+    return report;
+  } catch (error) {
+    log({ camera: camera.name, event: "face_check_error", message: error instanceof Error ? error.message : String(error) });
+    return { checked: false, reason: "error" };
+  }
+}
+
 export async function sendFrame(config, camera, jpeg, urgent = false) {
+  const faces = await faceReport(config, camera, jpeg);
   if (config.dryRun) {
-    log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length, ...(urgent ? { urgent } : {}) });
+    log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length, ...(urgent ? { urgent } : {}), ...(faces ? { faces } : {}) });
     return { disposition: "dry_run" };
   }
   const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/ingest`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
-    body: JSON.stringify({ cameraId: camera.id, capturedAt: new Date().toISOString(), frame: `data:image/jpeg;base64,${jpeg.toString("base64")}`, ...(urgent ? { urgent: true } : {}) }),
+    body: JSON.stringify({ cameraId: camera.id, capturedAt: new Date().toISOString(), frame: `data:image/jpeg;base64,${jpeg.toString("base64")}`, ...(urgent ? { urgent: true } : {}), ...(faces ? { faces } : {}) }),
     signal: AbortSignal.timeout(30000),
   });
   const result = await readJson(response);
@@ -253,7 +311,9 @@ async function main() {
         log({ camera: local.name, event: "camera_not_authorized" });
         continue;
       }
-      startCamera({ ...local, ...remoteCamera, source: local.source, name: local.name }, config, workers);
+      const camera = { ...local, ...remoteCamera, source: local.source, name: local.name };
+      await prepareFaces(camera, config);
+      startCamera(camera, config, workers);
     }
   }
   await startAll();
@@ -265,6 +325,12 @@ async function main() {
         const next = current.get(local.id);
         return next && ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key]));
       });
+      for (const local of config.cameras) {
+        const next = current.get(local.id);
+        if (next && faceSignature(next.allowed_faces) !== (faceSets.get(local.id)?.signature ?? "")) {
+          await prepareFaces({ ...local, ...next, name: local.name }, config);
+        }
+      }
       if (changed) {
         log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings" });
         for (const worker of workers) worker.stop();

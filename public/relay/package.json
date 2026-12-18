@@ -1,0 +1,12 @@
+{
+  "name": "quickapp-vision-relay",
+  "private": true,
+  "type": "module",
+  "description": "On-site Vision Relay. Only the face check needs these packages; run npm install once in this folder.",
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
+    "@vladmandic/face-api": "1.7.15",
+    "jpeg-js": "0.4.4"
+  }
+}
