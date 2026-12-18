@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { PageHeading, CameraImage, useWorkspace, age } from "@/components/vision/shared";
 import { useVisionAuth } from "@/components/vision/auth";
+import { AllowedFaces } from "@/components/vision/allowed-faces";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import type { Workspace } from "@/lib/vision/data";
@@ -232,6 +233,8 @@ function Sites() {
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" asChild><a href="/relay/vision-relay.mjs" download><Download /> Download relay</a></Button>
                   <Button size="sm" variant="outline" asChild><a href="/relay/start-relay.cmd" download><Download /> Windows starter</a></Button>
+                  <Button size="sm" variant="outline" asChild title="Only for cameras with an Unknown person (face check) rule; keep both files next to the relay"><a href="/relay/face-check.mjs" download><Download /> Face check files</a></Button>
+                  <Button size="sm" variant="ghost" asChild><a href="/relay/package.json" download>package.json</a></Button>
                   <Button size="sm" variant="outline" disabled={!secrets[s.id]} onClick={() => downloadSettings(s.id)}><Download /> Settings</Button>
                   <Button size="sm" variant="outline" disabled={provisioning === s.id} onClick={() => requireAdmin(() => void createKey(s.id))}>
                     {relay ? <RefreshCw /> : <KeyRound />} {provisioning === s.id ? "Preparing…" : relay ? "Rotate key" : "Create site key"}
@@ -414,6 +417,7 @@ function SetupEditor({ type, camera, site, onClose }: { type: "site" | "camera" 
             <label>Daily AI check limit<input type="number" min={1} required value={dailyLimit} onChange={(e) => setDailyLimit(Math.max(1, Number(e.target.value)))} /></label>
             <div className="border-l-2 border-primary pl-3"><p className="text-xs">{checks.toLocaleString()} possible checks / month at 24-hour sampling</p><p className="mt-2 text-[10px] text-muted-foreground">{cost === null ? "Analyze a sample to estimate monthly cost." : `$${(checks * cost).toFixed(2)} estimated / month from recent checks.`}</p></div>
             <label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="offline">Offline</option><option value="delayed">Delayed</option><option value="online">Online</option></select></label>
+            {camera && <AllowedFaces cameraId={camera.id} />}
             <p className="text-xs text-muted-foreground">Capture a baseline from the Test Console after adding this camera.</p>
           </>}
           <Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button>

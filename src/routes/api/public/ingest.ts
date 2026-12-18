@@ -11,6 +11,20 @@ const payloadSchema = z.object({
   capturedAt: z.iso.datetime().optional(),
   /** Sent by the relay when movement was seen in a camera's watched area (e.g. a door). */
   urgent: z.boolean().optional(),
+  /** Face check done on site against the photos of allowed people. */
+  faces: z
+    .object({
+      checked: z.boolean(),
+      reason: z.string().max(40).optional(),
+      seen: z.number().int().min(0).max(50).optional(),
+      authorized: z.array(z.string().max(80)).max(20).optional(),
+      unknown: z.number().int().min(0).max(50).optional(),
+      unsure: z.number().int().min(0).max(50).optional(),
+      best_distance: z.number().min(0).max(10).nullable().optional(),
+      authorized_recently: z.boolean().optional(),
+      recent_names: z.array(z.string().max(80)).max(20).optional(),
+    })
+    .optional(),
 });
 
 export const Route = createFileRoute("/api/public/ingest")({
@@ -48,6 +62,7 @@ export const Route = createFileRoute("/api/public/ingest")({
           const { analyzeCamera } = await import("@/lib/vision/analysis.server");
           const result = await analyzeCamera(supabaseAdmin, payload.cameraId, payload.frame, null, {
             urgent: payload.urgent === true,
+            faces: payload.faces,
           });
           await supabaseAdmin
             .from("edge_gateways")
