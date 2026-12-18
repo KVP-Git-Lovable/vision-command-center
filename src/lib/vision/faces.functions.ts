@@ -11,7 +11,7 @@ const cameraInput = z.object({ cameraId: z.uuid() });
 async function managedCamera(supabase: SupabaseClient<Database>, cameraId: string) {
   const { data: camera } = await supabase
     .from("cameras")
-    .select("id,organization_id,site_id")
+    .select("id,organization_id,site_id,last_snapshot_path,last_frame_at")
     .eq("id", cameraId)
     .single();
   if (!camera) throw new Error("Camera unavailable");
@@ -60,10 +60,12 @@ export const addAllowedFace = createServerFn({ method: "POST" })
   .inputValidator(
     cameraInput.extend({
       name: z.string().trim().min(2).max(60),
+      /** A JPEG data URL (upload or webcam), or omitted to use the camera's latest picture. */
       photo: z
         .string()
         .max(4_000_000)
-        .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/),
+        .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/)
+        .optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -72,8 +74,18 @@ export const addAllowedFace = createServerFn({ method: "POST" })
     if (existing.length >= MAX_ALLOWED_FACES) {
       throw new Error(`At most ${MAX_ALLOWED_FACES} photos per camera`);
     }
-    const bytes = Uint8Array.from(atob(data.photo.split(",")[1] ?? ""), (c) => c.charCodeAt(0));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    let bytes: Uint8Array;
+    if (data.photo) {
+      bytes = Uint8Array.from(atob(data.photo.split(",")[1] ?? ""), (c) => c.charCodeAt(0));
+    } else {
+      if (!camera.last_snapshot_path) throw new Error("This camera has not sent a picture yet");
+      const { data: latest, error: latestError } = await supabaseAdmin.storage
+        .from("incident-snapshots")
+        .download(camera.last_snapshot_path);
+      if (latestError || !latest) throw new Error("The camera's latest picture is unavailable");
+      bytes = new Uint8Array(await latest.arrayBuffer());
+    }
     const path = `${facesFolder(camera)}/${faceFileName(crypto.randomUUID(), data.name)}`;
     const { error } = await supabaseAdmin.storage
       .from("baselines")
@@ -84,7 +96,7 @@ export const addAllowedFace = createServerFn({ method: "POST" })
       user_id: context.userId,
       entity_id: camera.id,
       action: "allowed_face_added",
-      detail: { name: data.name },
+      detail: { name: data.name, source: data.photo ? "photo" : "camera" },
     });
     return listFaces(camera);
   });
@@ -109,4 +121,18 @@ export const removeAllowedFace = createServerFn({ method: "POST" })
       detail: { name: faceFromFileName(data.file)?.name ?? data.file },
     });
     return listFaces(camera);
+  });
+
+/** The camera's latest picture, to check before saving it as an allowed person. */
+export const latestCameraPicture = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(cameraInput)
+  .handler(async ({ data, context }) => {
+    const camera = await managedCamera(context.supabase, data.cameraId);
+    if (!camera.last_snapshot_path) return { url: null, at: null };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: signed } = await supabaseAdmin.storage
+      .from("incident-snapshots")
+      .createSignedUrl(camera.last_snapshot_path, 300);
+    return { url: signed?.signedUrl ?? null, at: camera.last_frame_at };
   });
