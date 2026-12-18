@@ -9,6 +9,40 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { canReview } from "@/lib/vision/roles";
 import type { Workspace } from "@/lib/vision/data";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
+import { viewAllowedFaces } from "@/lib/vision/faces.functions";
+import { FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
+
+/** For face-check incidents: the photo(s) of the people allowed at this camera. */
+function AllowedFacesReference({ cameraId }: { cameraId: string }) {
+  const view = useServerFn(viewAllowedFaces);
+  const faces = useQuery({
+    queryKey: ["allowed-faces-view", cameraId],
+    queryFn: () => view({ data: { cameraId } }),
+  });
+  const list = faces.data ?? [];
+  const first = list[0];
+  return (
+    <div>
+      {first?.url ? (
+        <div className={list.length > 1 ? "grid grid-cols-2 gap-1" : ""}>
+          {list.slice(0, 4).map((f) =>
+            f.url ? <img key={f.file} src={f.url} alt={f.name} className="aspect-video w-full rounded object-cover" /> : null,
+          )}
+        </div>
+      ) : (
+        <div className="flex aspect-video items-center justify-center rounded bg-muted text-xs text-muted-foreground">
+          {faces.isLoading ? "Loading…" : "No allowed-person photo"}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Allowed {list.length === 1 ? "person" : "people"}
+        {list.length ? `: ${list.map((f) => f.name).join(", ")}` : ""}
+      </p>
+    </div>
+  );
+}
 export type Incident = Workspace["incidents"][number];
 export function IncidentDrawer({
   incident,
@@ -92,10 +126,14 @@ export function IncidentDrawer({
                 <CameraImage path={incident.snapshot_path} />
                 <p className="mt-2 text-xs text-muted-foreground">Incident snapshot</p>
               </div>
-              <div>
-                <CameraImage path={camera?.baseline_path ?? null} bucket="baselines" />
-                <p className="mt-2 text-xs text-muted-foreground">Baseline reference</p>
-              </div>
+              {detection?.primitive === FACE_RULE_PRIMITIVE && camera ? (
+                <AllowedFacesReference cameraId={camera.id} />
+              ) : (
+                <div>
+                  <CameraImage path={camera?.baseline_path ?? null} bucket="baselines" />
+                  <p className="mt-2 text-xs text-muted-foreground">Baseline reference</p>
+                </div>
+              )}
             </div>
             <div className="my-6 grid grid-cols-3 gap-3 border-y py-4">
               <div>

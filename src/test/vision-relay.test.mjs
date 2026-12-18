@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ffmpegArgs, frameDiff, JpegStreamParser, motionArgs, motionRegion, withinMonitoringHours } from "../../public/relay/vision-relay.mjs";
+import { faceSummary, ffmpegArgs, frameDiff, isHarmlessFfmpegNoise, JpegStreamParser, motionArgs, motionRegion, withinMonitoringHours } from "../../public/relay/vision-relay.mjs";
 
  describe("Vision Relay", () => {
   it("extracts complete JPEG frames when network chunks split them", () => {
@@ -30,5 +30,11 @@ import { ffmpegArgs, frameDiff, JpegStreamParser, motionArgs, motionRegion, with
     expect(motionArgs(camera).join(" ")).toContain("crop=iw*0.25:ih*0.5:iw*0.5:ih*0.25");
     expect(ffmpegArgs(camera, 60).join(" ")).not.toContain("select=");
     expect(frameDiff(Buffer.from([0, 10, 20]), Buffer.from([3, 10, 26]))).toBe(3);
+  });
+  it("hides harmless H.265 start-up noise but keeps real ffmpeg errors, and summarises faces", () => {
+    expect(isHarmlessFfmpegNoise("[hevc @ 0x1] Could not find ref with POC 46\r\n[hevc @ 0x1] Error constructing the frame RPS.")).toBe(true);
+    expect(isHarmlessFfmpegNoise("rtsp://127.0.0.1:8554/cam1: Connection refused")).toBe(false);
+    expect(faceSummary({ checked: true, seen: 2, authorized: ["Shravan"], unknown: 1 })).toBe("2 seen, allowed: Shravan, 1 unknown");
+    expect(faceSummary({ checked: false, reason: "no_usable_photo" })).toBe("not checked (no_usable_photo)");
   });
 });

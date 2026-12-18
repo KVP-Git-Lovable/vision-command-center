@@ -261,7 +261,7 @@ export async function analyzeCamera(
         cost_estimate: firstLookCost,
         disposition: "clear",
         stage: "first_look",
-        raw_json: { first_look: look.reason },
+        raw_json: { first_look: look.reason, ...(face ? { face_check: options.faces ?? null } : {}) },
       });
       await recordUsage(supabaseAdmin, camera.id, { first: 1, cost: firstLookCost });
       return {

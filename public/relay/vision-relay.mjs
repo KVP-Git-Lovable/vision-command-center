@@ -152,8 +152,22 @@ async function faceReport(config, camera, jpeg) {
   }
 }
 
-export async function sendFrame(config, camera, jpeg, urgent = false) {
-  const faces = await faceReport(config, camera, jpeg);
+export function faceSummary(report) {
+  if (!report.checked) return `not checked (${report.reason ?? "unknown"})`;
+  const parts = [`${report.seen ?? 0} seen`];
+  if (report.authorized?.length) parts.push(`allowed: ${report.authorized.join(", ")}`);
+  if (report.unknown) parts.push(`${report.unknown} unknown`);
+  if (!report.authorized?.length && report.authorized_recently) parts.push(`allowed recently: ${(report.recent_names ?? []).join(", ")}`);
+  return parts.join(", ");
+}
+
+// H.265 streams print these while ffmpeg joins mid-sequence; they are harmless.
+export function isHarmlessFfmpegNoise(message) {
+  return message.split(/\r?\n/).every((line) => !line.trim() || /Could not find ref with POC|Error constructing the frame RPS|PPS id out of range|Skipping invalid undecodable NALU/.test(line));
+}
+
+export async function sendFrame(config, camera, jpeg, urgent = false, knownFaces = undefined) {
+  const faces = knownFaces ?? await faceReport(config, camera, jpeg);
   if (config.dryRun) {
     log({ camera: camera.name, event: "dry_run_frame", bytes: jpeg.length, ...(urgent ? { urgent } : {}), ...(faces ? { faces } : {}) });
     return { disposition: "dry_run" };
@@ -166,7 +180,7 @@ export async function sendFrame(config, camera, jpeg, urgent = false) {
   });
   const result = await readJson(response);
   if (!response.ok) throw new Error(result.error ?? `Ingest returned ${response.status}`);
-  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs, ...(urgent ? { trigger: "motion" } : {}) });
+  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs, ...(urgent ? { trigger: "motion" } : {}), ...(faces ? { faces: faceSummary(faces) } : {}) });
   return result;
 }
 
@@ -212,9 +226,9 @@ function startCamera(camera, config, workers) {
     if (sending) return;
     sending = true;
     while (pending) {
-      const { frame, urgent } = pending;
+      const { frame, urgent, faces } = pending;
       pending = null;
-      try { await sendFrame(config, camera, frame, urgent); }
+      try { await sendFrame(config, camera, frame, urgent, faces); }
       catch (error) { log({ camera: camera.name, event: "ingest_error", message: error instanceof Error ? error.message : String(error) }); }
     }
     sending = false;
@@ -260,10 +274,58 @@ function startCamera(camera, config, workers) {
     }
     return now - lastQueuedAt >= heartbeatMs ? "normal" : null;
   }
+  // Face watch: when movement starts at a camera with a face check, look at
+  // every picture for a few seconds before deciding, so a face that turns
+  // towards the camera a moment later is still caught. The first picture with
+  // a face (allowed or not) is sent at once; with no face by the end, the
+  // picture taken during the latest movement is sent.
+  const faceWaitMs = Math.max(0, Number(camera.face_wait_sec ?? config.faceWaitSec ?? 12)) * 1000;
+  let watch = null;
+  let watchBusy = false;
+  let lastWatchEndAt = 0;
+  function queue(frame, urgent, faces) {
+    const now = Date.now();
+    lastQueuedAt = now;
+    if (urgent) urgentTimes.push(now);
+    counts.frames += 1;
+    pending = { frame, urgent, faces };
+    void drain();
+  }
+  function endWatch(frame, report, reason) {
+    log({ camera: camera.name, event: "face_watch_done", reason, seconds: Math.round((Date.now() - watch.start) / 1000) });
+    watch = null;
+    lastWatchEndAt = Date.now();
+    if (frame) queue(frame, true, report);
+  }
+  async function checkWatchFrame(frame) {
+    const report = await faceReport(config, camera, frame);
+    if (!watch) return;
+    if (report && (report.authorized?.length || report.unknown)) return endWatch(frame, report, report.unknown ? "unknown_face" : "allowed_face");
+    if (report?.authorized_recently) return endWatch(frame, report, "allowed_recently");
+    if (Date.now() - watch.start >= faceWaitMs) return endWatch(watch.motionFrame ?? frame, report, "no_face");
+  }
   child.stdout.on("data", (chunk) => {
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
-      const kind = shouldSend(Date.now());
+      const now = Date.now();
+      if (region && faceWaitMs > 0 && faceSets.get(camera.id)?.people.length) {
+        const moving = now - lastMotionAt < 4000;
+        if (!watch && moving && now - lastWatchEndAt > 30000) {
+          watch = { start: now, motionFrame: null };
+          log({ camera: camera.name, event: "face_watch_started", seconds: faceWaitMs / 1000 });
+        }
+        if (watch) {
+          if (now - lastMotionAt < 1500) watch.motionFrame = Buffer.from(frame);
+          if (!watchBusy) {
+            watchBusy = true;
+            void checkWatchFrame(Buffer.from(frame))
+              .catch((error) => log({ camera: camera.name, event: "face_watch_error", message: error instanceof Error ? error.message : String(error) }))
+              .finally(() => { watchBusy = false; });
+          }
+          continue;
+        }
+      }
+      const kind = shouldSend(now);
       if (!kind) continue;
       const day = new Date().toLocaleDateString("en-CA", { timeZone: config.timezone ?? "Asia/Kolkata" });
       if (counts.day !== day) { counts.day = day; counts.frames = 0; }
@@ -278,7 +340,10 @@ function startCamera(camera, config, workers) {
       void drain();
     }
   });
-  child.stderr.on("data", (chunk) => log({ camera: camera.name, event: "ffmpeg", message: String(chunk).trim().slice(0, 500) }));
+  child.stderr.on("data", (chunk) => {
+    const message = String(chunk).trim();
+    if (!isHarmlessFfmpegNoise(message)) log({ camera: camera.name, event: "ffmpeg", message: message.slice(0, 500) });
+  });
   child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
   child.on("exit", (code) => {
     if (stopped) return;
@@ -304,6 +369,7 @@ async function main() {
     try { remote = await remoteConfiguration(config); }
     catch (error) { log({ event: "config_error", message: error instanceof Error ? error.message : String(error) }); }
     if (remote.timezone) config.timezone = remote.timezone;
+    log({ event: "config_loaded", cameras: (remote.cameras ?? []).map((c) => `${c.name}${Array.isArray(c.allowed_faces) ? ` (face check: ${c.allowed_faces.length} photo${c.allowed_faces.length === 1 ? "" : "s"})` : ""}`) });
     const remoteById = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
     for (const local of config.cameras) {
       const remoteCamera = remoteById.get(local.id);
