@@ -142,8 +142,14 @@ async function faceReport(config, camera, jpeg) {
       matchDistance: camera.face_match_distance ?? config.faceMatchDistance,
       unknownDistance: camera.face_unknown_distance ?? config.faceUnknownDistance,
       minUnknownFacePx: camera.face_min_px ?? config.faceMinPx,
+      minDetectScore: camera.face_detect_score ?? config.faceDetectScore,
     };
     const report = await faceModule.checkPicture(set.engine, jpeg, set.people, set.state, limits);
+    if (camera.no_face_alert === false || config.noFaceAlert === false) report.no_face_alert = false;
+    if (!set.sizeWarned && report.frame_width && report.frame_width < faceModule.MIN_FACE_PICTURE_WIDTH) {
+      set.sizeWarned = true;
+      log({ camera: camera.name, event: "face_check_picture_small", width: report.frame_width, height: report.frame_height, hint: "Faces are too small to recognise in this picture. Point this camera at its main (HD) stream and set max_width to 1920." });
+    }
     if (report.seen) log({ camera: camera.name, event: "faces", seen: report.seen, allowed: report.authorized, unknown: report.unknown, best: report.best_distance });
     return report;
   } catch (error) {

@@ -37,7 +37,15 @@ export type FaceReport = {
   best_distance?: number | null | undefined;
   authorized_recently?: boolean | undefined;
   recent_names?: string[] | undefined;
+  /** Size of the picture the relay checked. */
+  frame_width?: number | undefined;
+  frame_height?: number | undefined;
+  /** false: this camera alerts only on a face that is clearly not allowed. */
+  no_face_alert?: boolean | undefined;
 };
+
+/** Pictures narrower than this rarely show a face big enough to recognise. */
+export const MIN_FACE_PICTURE_WIDTH = 1280;
 
 /**
  * Decides what the face check means for one picture:
@@ -45,7 +53,9 @@ export type FaceReport = {
  *   and no clearly different face is visible, so the face rule stays quiet;
  * - "stranger": a face clearly not on the allowed list is visible;
  * - "unverified": nobody allowed was recognised (face hidden, too small, or
- *   the relay could not check), so any person seen counts as unknown.
+ *   the relay could not check), so any person seen counts as unknown;
+ * - "quiet": as unverified, but the camera is set to alert only on a face
+ *   that is clearly not allowed, so the face rule stays quiet.
  */
 export function faceOutcome(report: FaceReport | undefined) {
   if (!report || !report.checked) {
@@ -71,11 +81,25 @@ export function faceOutcome(report: FaceReport | undefined) {
       note: `Face check: allowed person recognised (${names.join(", ")}).`,
     };
   }
+  const small =
+    report.frame_width && report.frame_width < MIN_FACE_PICTURE_WIDTH
+      ? ` The camera picture is only ${report.frame_width} px wide, too small to recognise faces at this distance; use the camera's main (HD) stream.`
+      : "";
+  const seenNote =
+    (report.seen ?? 0) > 0
+      ? "a face was seen but could not be matched to an allowed person"
+      : "no face visible";
+  if (report.no_face_alert === false) {
+    return {
+      state: "quiet" as const,
+      note: `Face check: ${seenNote}; this camera alerts only on faces that are clearly not allowed.${small}`,
+    };
+  }
   return {
     state: "unverified" as const,
     note:
-      (report.seen ?? 0) > 0
+      ((report.seen ?? 0) > 0
         ? "Face check: a face was seen but could not be matched to an allowed person."
-        : "Face check: no face visible, so the person could not be confirmed as allowed.",
+        : "Face check: no face visible, so the person could not be confirmed as allowed.") + small,
   };
 }
