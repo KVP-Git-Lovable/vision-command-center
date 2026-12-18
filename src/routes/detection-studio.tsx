@@ -437,7 +437,7 @@ function DetectionEditor({
   }
   return (
     <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetContent className="max-w-4xl">
         <SheetTitle>{detection ? "Configure detection" : "New detection"}</SheetTitle>
         <SheetDescription>Structured framework · no raw prompts</SheetDescription>
         <div className="copilot-chrome mt-6 rounded-lg p-4">

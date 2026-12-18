@@ -332,7 +332,7 @@ function ConnectCameras({ open, onClose, onSecret, onSaved }: { open: boolean; o
   }
   return (
     <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetContent className="max-w-3xl">
         <SheetTitle>Connect plant cameras</SheetTitle>
         <SheetDescription className="mt-2">Create up to ten cameras and one site-wide relay key. No camera address or password enters the cloud.</SheetDescription>
         <ol className="mt-6 grid gap-3 text-xs leading-5 text-muted-foreground">
@@ -402,7 +402,7 @@ function SetupEditor({ type, camera, site, onClose }: { type: "site" | "camera" 
   }
   return (
     <Sheet open={!!type} onOpenChange={onClose}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="max-w-3xl">
         <SheetTitle>{camera || site ? "Edit" : "Add"} {type}</SheetTitle>
         <SheetDescription>{type === "camera" ? "Metadata only · stream addresses and passwords stay in the on-site relay file" : "Site details and camera organization"}</SheetDescription>
         <form className="vision-form mt-7" onSubmit={save}>

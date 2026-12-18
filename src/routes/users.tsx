@@ -254,7 +254,7 @@ function AddUserSheet({
     [busy, setBusy] = useState(false);
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+      <SheetContent className="max-w-2xl">
         <SheetTitle>Add user</SheetTitle>
         <SheetDescription className="mt-2">
           They can sign in right away. Nobody else can create an account.
