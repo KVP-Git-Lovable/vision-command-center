@@ -23,6 +23,9 @@ const payloadSchema = z.object({
       best_distance: z.number().min(0).max(10).nullable().optional(),
       authorized_recently: z.boolean().optional(),
       recent_names: z.array(z.string().max(80)).max(20).optional(),
+      frame_width: z.number().int().min(0).max(10000).optional(),
+      frame_height: z.number().int().min(0).max(10000).optional(),
+      no_face_alert: z.boolean().optional(),
     })
     .optional(),
 });

@@ -19,6 +19,12 @@ export const UNKNOWN_DISTANCE = 0.65;
 export const MIN_UNKNOWN_FACE_PX = 56;
 /** An allowed person recognised this recently still counts as present. */
 export const AUTHORIZED_HOLD_MS = 3 * 60 * 1000;
+/** Faces found with less certainty than this are ignored (side views and far faces score low). */
+export const MIN_DETECT_SCORE = 0.35;
+/** A face counts as a stranger only when the detector is at least this sure it is a face. */
+export const MIN_UNKNOWN_SCORE = 0.5;
+/** Pictures narrower than this rarely show a face big enough to recognise. */
+export const MIN_FACE_PICTURE_WIDTH = 1280;
 
 function contentType(url) {
   if (url.endsWith(".json")) return "application/json";
@@ -89,7 +95,7 @@ function overlap(a, b) {
   return inter / Math.min(a.w * a.h, b.w * b.h);
 }
 
-async function describeFaces(engine, jpegBytes) {
+async function describeFaces(engine, jpegBytes, minConfidence = MIN_DETECT_SCORE) {
   const { faceapi, jpeg } = engine;
   const image = jpeg.decode(jpegBytes, { useTArray: true, formatAsRGBA: false, maxMemoryUsageInMB: 1024 });
   const tensor = faceapi.tf.tensor3d(image.data, [image.height, image.width, 3], "int32");
@@ -101,7 +107,7 @@ async function describeFaces(engine, jpegBytes) {
         : faceapi.tf.slice(tensor, [r.y, r.x, 0], [r.h, r.w, 3]);
       try {
         const faces = await faceapi
-          .detectAllFaces(part, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 10 }))
+          .detectAllFaces(part, new faceapi.SsdMobilenetv1Options({ minConfidence, maxResults: 10 }))
           .withFaceLandmarks()
           .withFaceDescriptors();
         for (const f of faces) {
@@ -115,6 +121,8 @@ async function describeFaces(engine, jpegBytes) {
         if (part !== tensor) part.dispose();
       }
     }
+    found.width = image.width;
+    found.height = image.height;
     return found;
   } finally {
     tensor.dispose();
@@ -135,6 +143,7 @@ export function classifyFaces(faces, people, limits = {}) {
   const match = limits.matchDistance ?? MATCH_DISTANCE;
   const unknownAt = limits.unknownDistance ?? UNKNOWN_DISTANCE;
   const minWidth = limits.minUnknownFacePx ?? MIN_UNKNOWN_FACE_PX;
+  const minUnknownScore = limits.minUnknownScore ?? MIN_UNKNOWN_SCORE;
   const authorized = new Set();
   let unknown = 0;
   let unsure = 0;
@@ -147,7 +156,9 @@ export function classifyFaces(faces, people, limits = {}) {
     }
     if (nearest && (!best || nearest.distance < best)) best = nearest.distance;
     if (nearest && nearest.distance <= match) authorized.add(nearest.name);
-    else if ((!nearest || nearest.distance >= unknownAt) && face.width >= minWidth) unknown += 1;
+    // A faint detection (side view, far away) may confirm an allowed person but
+    // is never enough on its own to call someone a stranger.
+    else if ((!nearest || nearest.distance >= unknownAt) && face.width >= minWidth && (face.score ?? 1) >= minUnknownScore) unknown += 1;
     else unsure += 1;
   }
   return {
@@ -168,7 +179,7 @@ export async function referenceDescriptor(engine, jpegBytes) {
 
 /** Checks one camera picture. state keeps when an allowed person was last seen. */
 export async function checkPicture(engine, jpegBytes, people, state, limits = {}, now = Date.now()) {
-  const faces = await describeFaces(engine, jpegBytes);
+  const faces = await describeFaces(engine, jpegBytes, limits.minDetectScore ?? MIN_DETECT_SCORE);
   const result = classifyFaces(faces, people, limits);
   if (result.authorized.length) {
     state.lastAuthorizedAt = now;
@@ -181,5 +192,7 @@ export async function checkPicture(engine, jpegBytes, people, state, limits = {}
     ...result,
     authorized_recently: recently,
     recent_names: recently ? state.lastAuthorized ?? [] : [],
+    frame_width: faces.width,
+    frame_height: faces.height,
   };
 }

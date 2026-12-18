@@ -176,7 +176,7 @@ export async function analyzeCamera(
   // the allowed photos; the AI model only decides whether a person is present.
   const faceRules = detections.filter((d) => d.primitive === FACE_RULE_PRIMITIVE);
   const face = faceRules.length ? faceOutcome(options.faces) : null;
-  if (face?.state === "allowed") {
+  if (face?.state === "allowed" || face?.state === "quiet") {
     detections = detections.filter((d) => d.primitive !== FACE_RULE_PRIMITIVE);
     if (!detections.length) {
       await logCheck(supabaseAdmin, camera, {

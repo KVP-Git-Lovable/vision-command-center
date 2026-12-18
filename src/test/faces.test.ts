@@ -39,6 +39,18 @@ describe("face check", () => {
     expect(faceOutcome(undefined).state).toBe("unverified");
   });
 
+  it("stays quiet without a clear face when the camera alerts only on strangers", () => {
+    const quiet = faceOutcome({ checked: true, seen: 0, no_face_alert: false });
+    expect(quiet.state).toBe("quiet");
+    expect(faceOutcome({ checked: true, seen: 1, unknown: 1, no_face_alert: false }).state).toBe(
+      "stranger",
+    );
+    expect(faceOutcome({ checked: true, seen: 0, frame_width: 640 }).note).toContain(
+      "main (HD) stream",
+    );
+    expect(faceOutcome({ checked: true, seen: 0, frame_width: 1920 }).note).not.toContain("HD");
+  });
+
   it("sorts faces into allowed, unknown and too-unclear", () => {
     const allowed = { name: "Suyog", descriptor: [0, 0, 0] };
     const result = classifyFaces(
@@ -57,6 +69,17 @@ describe("face check", () => {
       unsure: 2,
       best_distance: 0.3,
     });
+  });
+
+  it("never calls a faint face a stranger", () => {
+    const allowed = { name: "Suyog", descriptor: [0, 0, 0] };
+    const faint = classifyFaces([{ width: 90, score: 0.4, descriptor: [0.9, 0, 0] }], [allowed]);
+    expect(faint).toMatchObject({ unknown: 0, unsure: 1 });
+    const faintMatch = classifyFaces(
+      [{ width: 40, score: 0.4, descriptor: [0.2, 0, 0] }],
+      [allowed],
+    );
+    expect(faintMatch.authorized).toEqual(["Suyog"]);
   });
 
   it("searches large CCTV pictures in overlapping parts so small faces are found", () => {
