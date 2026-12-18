@@ -152,6 +152,20 @@ async function faceReport(config, camera, jpeg) {
   }
 }
 
+export function faceSummary(report) {
+  if (!report.checked) return `not checked (${report.reason ?? "unknown"})`;
+  const parts = [`${report.seen ?? 0} seen`];
+  if (report.authorized?.length) parts.push(`allowed: ${report.authorized.join(", ")}`);
+  if (report.unknown) parts.push(`${report.unknown} unknown`);
+  if (!report.authorized?.length && report.authorized_recently) parts.push(`allowed recently: ${(report.recent_names ?? []).join(", ")}`);
+  return parts.join(", ");
+}
+
+// H.265 streams print these while ffmpeg joins mid-sequence; they are harmless.
+export function isHarmlessFfmpegNoise(message) {
+  return message.split(/\r?\n/).every((line) => !line.trim() || /Could not find ref with POC|Error constructing the frame RPS|PPS id out of range|Skipping invalid undecodable NALU/.test(line));
+}
+
 export async function sendFrame(config, camera, jpeg, urgent = false) {
   const faces = await faceReport(config, camera, jpeg);
   if (config.dryRun) {
@@ -166,7 +180,7 @@ export async function sendFrame(config, camera, jpeg, urgent = false) {
   });
   const result = await readJson(response);
   if (!response.ok) throw new Error(result.error ?? `Ingest returned ${response.status}`);
-  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs, ...(urgent ? { trigger: "motion" } : {}) });
+  log({ camera: camera.name, event: "frame_checked", disposition: result.disposition, latencyMs: result.latencyMs, ...(urgent ? { trigger: "motion" } : {}), ...(faces ? { faces: faceSummary(faces) } : {}) });
   return result;
 }
 
@@ -278,7 +292,10 @@ function startCamera(camera, config, workers) {
       void drain();
     }
   });
-  child.stderr.on("data", (chunk) => log({ camera: camera.name, event: "ffmpeg", message: String(chunk).trim().slice(0, 500) }));
+  child.stderr.on("data", (chunk) => {
+    const message = String(chunk).trim();
+    if (!isHarmlessFfmpegNoise(message)) log({ camera: camera.name, event: "ffmpeg", message: message.slice(0, 500) });
+  });
   child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
   child.on("exit", (code) => {
     if (stopped) return;
@@ -304,6 +321,7 @@ async function main() {
     try { remote = await remoteConfiguration(config); }
     catch (error) { log({ event: "config_error", message: error instanceof Error ? error.message : String(error) }); }
     if (remote.timezone) config.timezone = remote.timezone;
+    log({ event: "config_loaded", cameras: (remote.cameras ?? []).map((c) => `${c.name}${Array.isArray(c.allowed_faces) ? ` (face check: ${c.allowed_faces.length} photo${c.allowed_faces.length === 1 ? "" : "s"})` : ""}`) });
     const remoteById = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
     for (const local of config.cameras) {
       const remoteCamera = remoteById.get(local.id);
