@@ -100,6 +100,7 @@ async function readJson(response) {
 const faceSets = new Map();
 const faceCache = new Map();
 let faceModule = null;
+let sfacePromise = null;
 
 function faceSignature(list) {
   return (list ?? []).map((f) => f.id).sort().join("|");
@@ -113,21 +114,28 @@ async function prepareFaces(camera, config) {
   if (current && current.signature === signature) return;
   try {
     faceModule ??= await import("./face-check.mjs");
+    // The stronger recogniser (SFace) is fetched once, before the models load.
+    sfacePromise ??= faceModule.ensureSfaceModel(undefined, log).catch((error) => {
+      log({ event: "sface_unavailable", message: error instanceof Error ? error.message : String(error) });
+      return false;
+    });
+    await sfacePromise;
     const engine = await faceModule.loadFaceEngine();
     const people = [];
     for (const face of list) {
-      let descriptor = faceCache.get(face.id);
-      if (descriptor === undefined) {
+      let reference = faceCache.get(face.id);
+      if (reference === undefined) {
         const response = await fetch(face.url, { signal: AbortSignal.timeout(30000) });
         if (!response.ok) throw new Error(`Photo of ${face.name} could not be downloaded (${response.status})`);
-        descriptor = await faceModule.referenceDescriptor(engine, Buffer.from(await response.arrayBuffer()));
-        faceCache.set(face.id, descriptor);
-        if (!descriptor) log({ camera: camera.name, event: "face_photo_without_face", person: face.name });
+        reference = await faceModule.referenceFace(engine, Buffer.from(await response.arrayBuffer()));
+        faceCache.set(face.id, reference);
+        if (!reference) log({ camera: camera.name, event: "face_photo_without_face", person: face.name });
       }
-      if (descriptor) people.push({ name: face.name, descriptor });
+      if (reference) people.push({ name: face.name, descriptor: reference.descriptor, embedding: reference.embedding });
     }
-    faceSets.set(camera.id, { signature, people, state: current?.state ?? {}, engine });
-    log({ camera: camera.name, event: "face_check_ready", people: people.map((p) => p.name) });
+    const sface = people.length > 0 && people.every((p) => p.embedding);
+    faceSets.set(camera.id, { signature, people, state: current?.state ?? {}, engine, sface });
+    log({ camera: camera.name, event: "face_check_ready", people: people.map((p) => p.name), recogniser: sface ? "sface" : "basic" });
   } catch (error) {
     log({ camera: camera.name, event: "face_check_unavailable", message: error instanceof Error ? error.message : String(error) });
   }
@@ -464,10 +472,11 @@ function startFaceLog(camera, config, workers) {
       busy = true;
       const jpeg = Buffer.from(frame);
       const now = Date.now();
+      // SFace scores differently from the basic recogniser and holds up on smaller faces.
       faceModule.recogniseFaces(set.engine, jpeg, set.people, {
-        matchDistance: camera.face_log_distance ?? 0.5,
-        minFacePx: camera.face_log_min_px ?? 40,
-        margin: camera.face_log_margin ?? 0.05,
+        matchDistance: camera.face_log_distance ?? (set.sface ? 0.55 : 0.5),
+        minFacePx: camera.face_log_min_px ?? (set.sface ? 32 : 40),
+        margin: camera.face_log_margin ?? (set.sface ? 0.08 : 0.05),
         minDetectScore: camera.face_detect_score ?? config.faceDetectScore,
       })
         .then((found) => {
@@ -513,7 +522,7 @@ function startFaceLog(camera, config, workers) {
     },
   };
   workers.add(worker);
-  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)", region: faceLogRegion(camera) ?? "whole picture", max_distance: camera.face_log_distance ?? 0.5, min_face_px: camera.face_log_min_px ?? 40, min_sightings: minSightings });
+  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)", region: faceLogRegion(camera) ?? "whole picture", min_sightings: minSightings });
 }
 
 async function main() {

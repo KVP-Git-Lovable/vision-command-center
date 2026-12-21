@@ -20,6 +20,11 @@ if exist face-check.mjs if exist package.json if not exist node_modules\@vladman
   echo Installing face check packages, one time only...
   call npm install --omit=dev --no-audit --no-fund
 )
+rem Stronger face recogniser for the arrivals log (added later): install it once.
+if exist face-check.mjs if exist package.json if not exist node_modules\onnxruntime-web (
+  echo Installing the face recognition runtime, one time only...
+  call npm install --omit=dev --no-audit --no-fund
+)
 :loop
 echo [%date% %time%] Starting relay with %CFG%
 node vision-relay.mjs "%CFG%"

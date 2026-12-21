@@ -91,3 +91,39 @@ describe("arrivals log reader", () => {
     expect(whole[whole.indexOf("-vf") + 1]).not.toContain("crop=");
   });
 });
+
+describe("stronger recogniser helpers", () => {
+  it("finds the five-point transform for a scaled and shifted face", async () => {
+    // @ts-expect-error plain JavaScript relay module
+    const { similarityTransform } = await import("../../public/relay/face-check.mjs");
+    const dst = [
+      [38, 51],
+      [73, 51],
+      [56, 71],
+      [41, 92],
+      [70, 92],
+    ];
+    const src = dst.map(([x = 0, y = 0]) => [x / 2 + 10, y / 2 + 5]);
+    const t = similarityTransform(src, dst);
+    expect(t.a).toBeCloseTo(2, 5);
+    expect(t.b).toBeCloseTo(0, 5);
+    expect(t.tx).toBeCloseTo(-20, 4);
+    expect(t.ty).toBeCloseTo(-10, 4);
+  });
+
+  it("reads one file out of a tar archive", async () => {
+    // @ts-expect-error plain JavaScript relay module
+    const { fileFromTar } = await import("../../public/relay/face-check.mjs");
+    const header = Buffer.alloc(512);
+    header.write("package/models/sface.onnx", 0);
+    header.write("00000000005\0", 124);
+    const tar = Buffer.concat([
+      header,
+      Buffer.from("hello"),
+      Buffer.alloc(507),
+      Buffer.alloc(1024),
+    ]);
+    expect(fileFromTar(tar, "package/models/sface.onnx")?.toString()).toBe("hello");
+    expect(fileFromTar(tar, "other")).toBeNull();
+  });
+});
