@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ArrivalsRouteImport } from './routes/arrivals'
 import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
 import { Route as IncidentsRouteImport } from './routes/incidents'
 import { Route as LoginRouteImport } from './routes/login'
@@ -29,11 +28,6 @@ import { Route as ApiPublicJobsVisionHealthRouteImport } from './routes/api/publ
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ArrivalsRoute = ArrivalsRouteImport.update({
-  id: '/arrivals',
-  path: '/arrivals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DetectionStudioRoute = DetectionStudioRouteImport.update({
@@ -110,7 +104,6 @@ const ApiPublicJobsVisionHealthRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -128,7 +121,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -147,7 +139,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -167,7 +158,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -185,7 +175,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -203,7 +192,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -222,7 +210,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ArrivalsRoute: typeof ArrivalsRoute
   DetectionStudioRoute: typeof DetectionStudioRoute
   IncidentsRoute: typeof IncidentsRoute
   LoginRoute: typeof LoginRoute
@@ -246,13 +233,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/arrivals': {
-      id: '/arrivals'
-      path: '/arrivals'
-      fullPath: '/arrivals'
-      preLoaderRoute: typeof ArrivalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/detection-studio': {
@@ -358,7 +338,6 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ArrivalsRoute: ArrivalsRoute,
   DetectionStudioRoute: DetectionStudioRoute,
   IncidentsRoute: IncidentsRoute,
   LoginRoute: LoginRoute,

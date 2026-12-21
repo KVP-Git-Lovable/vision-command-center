@@ -5,6 +5,7 @@
 // no build tools): @vladmandic/face-api, @tensorflow/tfjs,
 // @tensorflow/tfjs-backend-wasm and jpeg-js.
 import { createRequire } from "node:module";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -52,8 +53,8 @@ function allowFileFetch() {
 
 let enginePromise = null;
 
-/** Loads the face models once. Throws a readable error when packages are missing. */
-export function loadFaceEngine(baseDir = here) {
+/** Loads the face models in this thread. Throws a readable error when packages are missing. */
+function loadEngineHere(baseDir = here) {
   enginePromise ??= (async () => {
     const modules = join(baseDir, "node_modules");
     const faceApiFile = join(modules, "@vladmandic", "face-api", "dist", "face-api.node-wasm.js");
@@ -95,7 +96,83 @@ function overlap(a, b) {
   return inter / Math.min(a.w * a.h, b.w * b.h);
 }
 
+// Face search takes 1 to 4 seconds of full CPU per picture. Run in the relay's
+// main thread, it would stop the relay reading its camera streams for that
+// long, and the local stream server then drops all of them at once. So the
+// models run in a separate worker thread, and the main thread stays free.
+let workerHandle = null;
+
+function startWorker(baseDir) {
+  const pending = new Map();
+  let nextId = 1;
+  const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { faceWorker: true, baseDir } });
+  const handle = { pending, dead: false, worker };
+  handle.ready = new Promise((resolveReady, rejectReady) => {
+    worker.on("message", (message) => {
+      if (message.type === "ready") return resolveReady(handle);
+      if (message.type === "load_error") return rejectReady(new Error(message.error));
+      const job = pending.get(message.id);
+      if (!job) return;
+      pending.delete(message.id);
+      if (message.error) job.reject(new Error(message.error));
+      else {
+        const faces = message.faces;
+        faces.width = message.width;
+        faces.height = message.height;
+        job.resolve(faces);
+      }
+    });
+    const fail = (error) => {
+      handle.dead = true;
+      rejectReady(error);
+      for (const job of pending.values()) job.reject(error);
+      pending.clear();
+      if (workerHandle === handle) workerHandle = null;
+    };
+    worker.on("error", fail);
+    worker.on("exit", (code) => fail(new Error(`Face worker stopped (code ${code})`)));
+  });
+  handle.describe = (jpegBytes, minConfidence) => {
+    if (handle.dead) return Promise.reject(new Error("Face worker stopped"));
+    const id = nextId++;
+    const copy = new Uint8Array(jpegBytes);
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, jpeg: copy, minConfidence }, [copy.buffer]);
+    });
+  };
+  return handle;
+}
+
+/**
+ * Loads the face models once, in a worker thread, and returns a handle for
+ * the other functions here. Throws a readable error when packages are missing.
+ */
+export async function loadFaceEngine(baseDir = here) {
+  if (!existsSync(join(baseDir, "node_modules", "@vladmandic", "face-api", "dist", "face-api.node-wasm.js"))) {
+    throw new Error(`Face check packages are not installed. Run "npm install" in ${baseDir}`);
+  }
+  if (!workerHandle || workerHandle.dead) workerHandle = startWorker(baseDir);
+  const handle = workerHandle;
+  try {
+    await handle.ready;
+  } catch (error) {
+    if (workerHandle === handle) workerHandle = null;
+    throw error;
+  }
+  return { worker: true, baseDir };
+}
+
 async function describeFaces(engine, jpegBytes, minConfidence = MIN_DETECT_SCORE) {
+  if (engine?.worker) {
+    // A worker that crashed is started again on the next picture.
+    if (!workerHandle || workerHandle.dead) await loadFaceEngine(engine.baseDir);
+    return workerHandle.describe(jpegBytes, minConfidence);
+  }
+  return describeFacesHere(engine, jpegBytes, minConfidence);
+}
+
+async function describeFacesHere(engine, jpegBytes, minConfidence = MIN_DETECT_SCORE) {
   const { faceapi, jpeg } = engine;
   const image = jpeg.decode(jpegBytes, { useTArray: true, formatAsRGBA: false, maxMemoryUsageInMB: 1024 });
   const tensor = faceapi.tf.tensor3d(image.data, [image.height, image.width, 3], "int32");
@@ -205,11 +282,15 @@ export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
   const match = limits.matchDistance ?? MATCH_DISTANCE;
   const faces = await describeFaces(engine, jpegBytes, limits.minDetectScore ?? MIN_DETECT_SCORE);
   const byName = new Map();
+  let closest = null;
   for (const face of faces) {
     let nearest = null;
     for (const person of people) {
       const d = distance(face.descriptor, person.descriptor);
       if (!nearest || d < nearest.distance) nearest = { name: person.name, distance: d };
+    }
+    if (nearest && (!closest || nearest.distance < closest.distance)) {
+      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width) };
     }
     if (!nearest || nearest.distance > match) continue;
     const current = byName.get(nearest.name);
@@ -217,7 +298,7 @@ export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
       byName.set(nearest.name, { name: nearest.name, distance: nearest.distance, box: face.box });
     }
   }
-  return { people: [...byName.values()], seen: faces.length, width: faces.width, height: faces.height };
+  return { people: [...byName.values()], seen: faces.length, closest, width: faces.width, height: faces.height };
 }
 
 /** A person not seen for this long has finished passing the camera. */
@@ -313,4 +394,29 @@ export class PassTracker {
     }
     return done;
   }
+}
+
+// Worker thread side: load the models once, then describe faces on request.
+if (!isMainThread && workerData?.faceWorker) {
+  loadEngineHere(workerData.baseDir)
+    .then((engine) => {
+      // One picture at a time: requests from several cameras queue here.
+      let queue = Promise.resolve();
+      parentPort.on("message", (message) => { queue = queue.then(() => handle(message)); });
+      async function handle({ id, jpeg, minConfidence }) {
+        try {
+          const faces = await describeFacesHere(engine, Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength), minConfidence);
+          parentPort.postMessage({
+            id,
+            faces: faces.map((f) => ({ box: f.box, width: f.width, score: f.score, descriptor: f.descriptor })),
+            width: faces.width,
+            height: faces.height,
+          });
+        } catch (error) {
+          parentPort.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      parentPort.postMessage({ type: "ready" });
+    })
+    .catch((error) => parentPort.postMessage({ type: "load_error", error: error instanceof Error ? error.message : String(error) }));
 }

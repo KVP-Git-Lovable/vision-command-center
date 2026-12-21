@@ -356,7 +356,8 @@ function startCamera(camera, config, workers) {
     if (stopped) return;
     log({ camera: camera.name, event: "source_stopped", code });
     motionChild?.kill("SIGTERM");
-    const timer = setTimeout(() => { workers.delete(worker); startCamera(camera, config, workers); }, 5000);
+    // If all readers were restarted meanwhile (new settings), this one stays stopped.
+    const timer = setTimeout(() => { if (stopped || !workers.has(worker)) return; workers.delete(worker); startCamera(camera, config, workers); }, 5000);
     timer.unref();
   });
   const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
@@ -420,6 +421,7 @@ function startFaceLog(camera, config, workers) {
   let sending = false;
   let stopped = false;
   let warned = false;
+  let lastUnmatchedLog = 0;
   async function flush() {
     if (sending) return;
     sending = true;
@@ -459,6 +461,12 @@ function startFaceLog(camera, config, workers) {
             warned = true;
             log({ camera: camera.name, event: "face_check_picture_small", width: found.width, height: found.height, hint: "Faces are too small to recognise in this picture. Point this camera at its main (HD) stream and set max_width to 1920." });
           }
+          // Faces seen but nobody matched: say how close the nearest match was
+          // (at most every 10 s), so a bad photo or a too-small face shows up.
+          if (found.seen && !found.people.length && Date.now() - lastUnmatchedLog > 10000) {
+            lastUnmatchedLog = Date.now();
+            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, needed: camera.face_match_distance ?? config.faceMatchDistance ?? faceModule.MATCH_DISTANCE });
+          }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));
             if (fresh.length) log({ camera: camera.name, event: "person_seen", people: fresh.map((p) => p.name) });
@@ -477,7 +485,7 @@ function startFaceLog(camera, config, workers) {
   child.on("exit", (code) => {
     if (stopped) return;
     log({ camera: camera.name, event: "face_log_source_stopped", code });
-    const restart = setTimeout(() => { worker.stop(); workers.delete(worker); startFaceLog(camera, config, workers); }, 5000);
+    const restart = setTimeout(() => { if (stopped || !workers.has(worker)) return; worker.stop(); workers.delete(worker); startFaceLog(camera, config, workers); }, 5000);
     restart.unref();
   });
   const worker = {
@@ -530,14 +538,25 @@ async function main() {
     }
   }
   await startAll();
+  // A refresh can take longer than the interval (loading face photos); never run two at once.
+  let refreshing = false;
   const refresh = setInterval(async () => {
+    if (refreshing) return;
+    refreshing = true;
     try {
       const remote = await remoteConfiguration(config);
       const current = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
-      const changed = config.cameras.some((local) => {
+      const defaults = { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 };
+      const reasons = [];
+      for (const local of config.cameras) {
         const next = current.get(local.id);
-        return next && (Boolean(next.face_log) !== Boolean(local.face_log) || ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key])));
-      });
+        if (!next) continue;
+        if (Boolean(next.face_log) !== Boolean(local.face_log)) reasons.push(`${local.name}: face_log`);
+        for (const key of Object.keys(defaults)) {
+          if (next[key] !== (local[key] ?? defaults[key])) reasons.push(`${local.name}: ${key}`);
+        }
+      }
+      const changed = reasons.length > 0;
       for (const local of config.cameras) {
         const next = current.get(local.id);
         if (next && faceSignature(next.allowed_faces) !== (faceSets.get(local.id)?.signature ?? "")) {
@@ -545,13 +564,14 @@ async function main() {
         }
       }
       if (changed) {
-        log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings" });
+        log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings", changed: reasons });
         for (const worker of workers) worker.stop();
         workers.clear();
         for (const local of config.cameras) Object.assign(local, current.get(local.id) ?? {});
         await startAll();
       }
     } catch (error) { log({ event: "config_refresh_error", message: error instanceof Error ? error.message : String(error) }); }
+    finally { refreshing = false; }
   }, Math.max(30, Number(config.configRefreshSec ?? 60)) * 1000);
   const stop = () => {
     if (stopping) return;

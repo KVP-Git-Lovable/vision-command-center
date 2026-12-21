@@ -17,7 +17,6 @@ import {
   Settings,
   Users,
   Loader2,
-  DoorOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisionAuth, AUTH_PATHS, goToLogin } from "./auth";
@@ -261,14 +260,6 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
                   {pending.length}
                 </span>
               )}
-            </Link>
-            <Link
-              to="/arrivals"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-            >
-              <DoorOpen className="size-4" />
-              Arrivals & exits
             </Link>
             <Link
               to="/detection-studio"
