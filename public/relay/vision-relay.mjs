@@ -319,7 +319,19 @@ function startCamera(camera, config, workers) {
     if (report?.authorized_recently) return endWatch(frame, report, "allowed_recently");
     if (Date.now() - watch.start >= faceWaitMs) return endWatch(watch.motionFrame ?? frame, report, "no_face");
   }
+  // Watchdog: a stream that hangs (for example the local stream server froze)
+  // leaves ffmpeg waiting forever; restart the reader when no picture comes.
+  let lastDataAt = Date.now();
+  const stallMs = region ? 60_000 : Math.max(120_000, 2 * heartbeatMs);
+  const watchdog = setInterval(() => {
+    if (stopped || Date.now() - lastDataAt < stallMs) return;
+    log({ camera: camera.name, event: "source_stalled", seconds: Math.round((Date.now() - lastDataAt) / 1000) });
+    lastDataAt = Date.now();
+    child.kill("SIGKILL");
+  }, 15_000);
+  watchdog.unref();
   child.stdout.on("data", (chunk) => {
+    lastDataAt = Date.now();
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
       const now = Date.now();
@@ -361,6 +373,7 @@ function startCamera(camera, config, workers) {
   });
   child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
   child.on("exit", (code) => {
+    clearInterval(watchdog);
     if (stopped) return;
     log({ camera: camera.name, event: "source_stopped", code });
     motionChild?.kill("SIGTERM");
@@ -368,7 +381,7 @@ function startCamera(camera, config, workers) {
     const timer = setTimeout(() => { if (stopped || !workers.has(worker)) return; workers.delete(worker); startCamera(camera, config, workers); }, 5000);
     timer.unref();
   });
-  const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
+  const worker = { stop: () => { stopped = true; clearInterval(watchdog); child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
   workers.add(worker);
   log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5, ...(region ? { motion_region: region } : {}) });
 }
@@ -463,8 +476,18 @@ function startFaceLog(camera, config, workers) {
     }
     void flush();
   }
-  const timer = setInterval(closePasses, 5000);
+  let lastDataAt = Date.now();
+  const timer = setInterval(() => {
+    closePasses();
+    // Pictures come at least every 5 s; a minute of silence means the stream hung.
+    if (!stopped && Date.now() - lastDataAt > 60_000) {
+      log({ camera: camera.name, event: "face_log_source_stalled", seconds: Math.round((Date.now() - lastDataAt) / 1000) });
+      lastDataAt = Date.now();
+      child.kill("SIGKILL");
+    }
+  }, 5000);
   child.stdout.on("data", (chunk) => {
+    lastDataAt = Date.now();
     for (const frame of parser.push(chunk)) {
       if (busy) continue;
       const set = faceSets.get(camera.id);
