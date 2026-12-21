@@ -196,3 +196,121 @@ export async function checkPicture(engine, jpegBytes, people, state, limits = {}
     frame_height: faces.height,
   };
 }
+
+/**
+ * Recognises the known people in one camera picture: one entry per person,
+ * with where the face is. Faces that match nobody are left out.
+ */
+export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
+  const match = limits.matchDistance ?? MATCH_DISTANCE;
+  const faces = await describeFaces(engine, jpegBytes, limits.minDetectScore ?? MIN_DETECT_SCORE);
+  const byName = new Map();
+  for (const face of faces) {
+    let nearest = null;
+    for (const person of people) {
+      const d = distance(face.descriptor, person.descriptor);
+      if (!nearest || d < nearest.distance) nearest = { name: person.name, distance: d };
+    }
+    if (!nearest || nearest.distance > match) continue;
+    const current = byName.get(nearest.name);
+    if (!current || nearest.distance < current.distance) {
+      byName.set(nearest.name, { name: nearest.name, distance: nearest.distance, box: face.box });
+    }
+  }
+  return { people: [...byName.values()], seen: faces.length, width: faces.width, height: faces.height };
+}
+
+/** A person not seen for this long has finished passing the camera. */
+export const PASS_GAP_MS = 30 * 1000;
+
+const DIRECTIONS = ["towards_camera", "away_from_camera", "left_to_right", "right_to_left"];
+
+/**
+ * Which way a person moved during a pass, from where their face was first and
+ * last seen: "towards_camera" (face grew), "away_from_camera", "left_to_right"
+ * or "right_to_left"; null when the movement is too small to tell.
+ * Sideways movement wins when the setting asks for a sideways direction.
+ */
+export function passMovement(pass, entryDirection) {
+  if (!pass.firstBox || !pass.lastBox || pass.sightings < 2) return null;
+  const sideways = entryDirection === "left_to_right" || entryDirection === "right_to_left";
+  if (sideways) {
+    const width = pass.frameWidth || 1;
+    const dx = (pass.lastBox.x + pass.lastBox.w / 2 - (pass.firstBox.x + pass.firstBox.w / 2)) / width;
+    if (dx >= 0.08) return "left_to_right";
+    if (dx <= -0.08) return "right_to_left";
+    return null;
+  }
+  const growth = pass.lastBox.w / Math.max(1, pass.firstBox.w);
+  if (growth >= 1.15) return "towards_camera";
+  if (growth <= 1 / 1.15) return "away_from_camera";
+  return null;
+}
+
+const OPPOSITE = {
+  towards_camera: "away_from_camera",
+  away_from_camera: "towards_camera",
+  left_to_right: "right_to_left",
+  right_to_left: "left_to_right",
+};
+
+/** "in", "out" or null, given the camera's entry_direction setting. */
+export function passDirection(pass, entryDirection) {
+  if (!DIRECTIONS.includes(entryDirection)) return null;
+  const movement = passMovement(pass, entryDirection);
+  if (movement === entryDirection) return "in";
+  if (movement === OPPOSITE[entryDirection]) return "out";
+  return null;
+}
+
+/**
+ * Turns per-picture recognitions into passes: a pass starts when a person is
+ * first recognised and ends once they have not been seen for gapMs.
+ */
+export class PassTracker {
+  constructor(gapMs = PASS_GAP_MS) {
+    this.gapMs = gapMs;
+    this.open = new Map();
+  }
+
+  /** Records the people recognised in one picture taken at `now`. */
+  see(now, recognised, frame, frameWidth) {
+    for (const person of recognised) {
+      const pass = this.open.get(person.name);
+      if (!pass) {
+        this.open.set(person.name, {
+          person: person.name,
+          firstSeenAt: now,
+          lastSeenAt: now,
+          firstBox: person.box,
+          lastBox: person.box,
+          sightings: 1,
+          frameWidth,
+          distance: person.distance,
+          frame,
+        });
+        continue;
+      }
+      pass.lastSeenAt = now;
+      pass.lastBox = person.box;
+      pass.sightings += 1;
+      // Keep the clearest picture of the person for the log.
+      if (person.distance < pass.distance) {
+        pass.distance = person.distance;
+        pass.frame = frame;
+      }
+    }
+  }
+
+  /** Passes that have ended by `now`, removed from the tracker. */
+  finished(now) {
+    const done = [];
+    for (const [name, pass] of this.open) {
+      if (now - pass.lastSeenAt >= this.gapMs) {
+        done.push(pass);
+        this.open.delete(name);
+      }
+    }
+    return done;
+  }
+}

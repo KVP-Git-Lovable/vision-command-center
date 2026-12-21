@@ -103,3 +103,89 @@ export function faceOutcome(report: FaceReport | undefined) {
         : "Face check: no face visible, so the person could not be confirmed as allowed.") + small,
   };
 }
+
+/**
+ * Arrivals and exits (face log): a rule of this type on a camera makes the
+ * on-site relay recognise the people in the camera's photo list and log each
+ * time one of them passes, with the time and a picture. No AI model call.
+ */
+export const FACE_LOG_PRIMITIVE = "face_log";
+export const FACE_LOG_ACTION = "face_log_pass";
+
+export function faceLogFolder(
+  camera: { organization_id: string; site_id: string; id: string },
+  day: string,
+) {
+  return `${camera.organization_id}/${camera.site_id}/${camera.id}/face-log/${day}`;
+}
+
+export type FacePass = {
+  id: string;
+  person: string;
+  cameraId: string;
+  /** When the person was first seen in this pass (ISO time). */
+  at: string;
+  lastSeenAt: string;
+  /** Direction worked out by the relay from the person's movement, if it could. */
+  direction: "in" | "out" | null;
+};
+
+export type LabelledPass<T extends FacePass = FacePass> = T & {
+  label: "in" | "out";
+  /** true when the label was guessed from the order of passes, not seen. */
+  guessed: boolean;
+};
+
+/**
+ * Labels each pass as an arrival or an exit. The relay's direction is used
+ * when it has one; otherwise a person's passes on one day alternate, starting
+ * with an arrival. Passes must belong to one day.
+ */
+export function labelPasses<T extends FacePass>(passes: T[]): LabelledPass<T>[] {
+  const last = new Map<string, "in" | "out">();
+  return [...passes]
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .map((pass) => {
+      const previous = last.get(pass.person);
+      const label = pass.direction ?? (previous === "in" ? "out" : "in");
+      last.set(pass.person, label);
+      return { ...pass, label, guessed: pass.direction === null };
+    });
+}
+
+export type PersonDay = {
+  person: string;
+  firstIn: string | null;
+  lastOut: string | null;
+  inside: boolean;
+  passes: number;
+};
+
+/** One line per person for a day: first arrival, last exit, and whether they are still in. */
+export function summarisePeople(passes: LabelledPass[]): PersonDay[] {
+  const people = new Map<string, PersonDay>();
+  for (const pass of [...passes].sort((a, b) => a.at.localeCompare(b.at))) {
+    const day = people.get(pass.person) ?? {
+      person: pass.person,
+      firstIn: null,
+      lastOut: null,
+      inside: false,
+      passes: 0,
+    };
+    day.passes += 1;
+    if (pass.label === "in") {
+      day.firstIn ??= pass.at;
+      day.inside = true;
+    } else {
+      day.lastOut = pass.at;
+      day.inside = false;
+    }
+    people.set(pass.person, day);
+  }
+  return [...people.values()].sort((a, b) => a.person.localeCompare(b.person));
+}
+
+/** The calendar day (YYYY-MM-DD) of a time in a time zone. */
+export function dayInZone(time: string | Date, timezone: string) {
+  return new Date(time).toLocaleDateString("en-CA", { timeZone: timezone });
+}

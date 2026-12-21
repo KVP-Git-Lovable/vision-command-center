@@ -74,9 +74,9 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
 
   return (
     <div className="rounded border p-3">
-      <p className="flex items-center gap-2 text-xs"><ScanFace className="size-4 text-primary" /> Allowed people (face check)</p>
+      <p className="flex items-center gap-2 text-xs"><ScanFace className="size-4 text-primary" /> Known people (face check, arrivals & exits)</p>
       <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
-        Used by an "Unknown person (face check)" rule on this camera: anyone whose face does not match these photos raises an incident.
+        Used by an "Unknown person (face check)" rule on this camera (anyone whose face does not match these photos raises an incident) and by an "Arrivals and exits (face log)" rule (each time one of these people passes is logged with the time).
         Type the name, then take the picture from this camera (best), with your device's camera, or upload one. Face the camera, good light. Faces are matched on the office PC by the Vision Relay.
       </p>
       {faces.isError && <p className="mt-2 text-[10px] text-destructive">{faces.error instanceof Error ? faces.error.message : "Photos unavailable"}</p>}
@@ -86,7 +86,7 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
             {f.url ? <img src={f.url} alt={f.name} className="h-20 w-20 rounded object-cover" /> : <div className="h-20 w-20 rounded bg-muted" />}
             <figcaption className="mt-1 truncate text-[10px]" title={f.name}>{f.name}</figcaption>
             <Button type="button" size="sm" variant="ghost" title={`Remove ${f.name}`} onClick={async () => {
-              if (!window.confirm(`Remove ${f.name} from the allowed people?`)) return;
+              if (!window.confirm(`Remove ${f.name} from this camera's known people?`)) return;
               try { qc.setQueryData(key, await remove({ data: { cameraId, file: f.file } })); }
               catch (error) { toast.error(error instanceof Error ? error.message : "Could not remove photo"); }
             }}><Trash2 /></Button>

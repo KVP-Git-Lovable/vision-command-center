@@ -135,7 +135,8 @@ async function prepareFaces(camera, config) {
 
 async function faceReport(config, camera, jpeg) {
   const set = faceSets.get(camera.id);
-  if (!set) return undefined;
+  // A camera with photos only for the arrivals log has no face check rule.
+  if (!set || camera.face_check === false) return undefined;
   if (!set.people.length) return { checked: false, reason: "no_usable_photo" };
   try {
     const limits = {
@@ -314,7 +315,7 @@ function startCamera(camera, config, workers) {
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
       const now = Date.now();
-      if (region && faceWaitMs > 0 && faceSets.get(camera.id)?.people.length) {
+      if (region && faceWaitMs > 0 && camera.face_check !== false && faceSets.get(camera.id)?.people.length) {
         const moving = now - lastMotionAt < 4000;
         if (!watch && moving && now - lastWatchEndAt > 30000) {
           watch = { start: now, motionFrame: null };
@@ -363,6 +364,136 @@ function startCamera(camera, config, workers) {
   log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5, ...(region ? { motion_region: region } : {}) });
 }
 
+// Arrivals and exits (face log): a separate reader looks at up to two
+// pictures a second, recognises the people in the camera's photo list and
+// sends one log entry per pass, with the time and the clearest picture. It
+// never calls the AI model, so it costs nothing per picture.
+async function postPass(config, camera, pass) {
+  const direction = faceModule.passDirection(pass, camera.entry_direction);
+  const body = {
+    cameraId: camera.id,
+    person: pass.person,
+    firstSeenAt: new Date(pass.firstSeenAt).toISOString(),
+    lastSeenAt: new Date(pass.lastSeenAt).toISOString(),
+    direction,
+    movement: faceModule.passMovement(pass, camera.entry_direction),
+    sightings: pass.sightings,
+    distance: Math.round(pass.distance * 1000) / 1000,
+  };
+  if (config.dryRun) {
+    log({ camera: camera.name, event: "dry_run_pass", ...body });
+    return;
+  }
+  const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/face-log`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
+    body: JSON.stringify({ ...body, snapshot: `data:image/jpeg;base64,${pass.frame.toString("base64")}` }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const result = await readJson(response);
+  if (!response.ok) throw new Error(result.error ?? `Face log returned ${response.status}`);
+  log({ camera: camera.name, event: "pass_logged", person: body.person, at: body.firstSeenAt, direction: direction ?? "by order" });
+}
+
+export function faceLogArgs(camera) {
+  const source = camera.source;
+  const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
+  const fps = Math.min(5, Math.max(0.2, Number(camera.face_log_fps ?? 2)));
+  const maxWidth = Math.min(3840, Math.max(320, Number(camera.max_width ?? 1920)));
+  return [
+    "-hide_banner", "-loglevel", "error",
+    ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
+    "-i", source,
+    // Skip pictures where nothing changed, but look at least every 5 seconds.
+    "-an", "-vf", `fps=${fps},scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.004)'`,
+    "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "pipe:1",
+  ];
+}
+
+function startFaceLog(camera, config, workers) {
+  if (!camera.source) return;
+  const child = spawn(config.ffmpegPath ?? "ffmpeg", faceLogArgs(camera), { stdio: ["ignore", "pipe", "pipe"] });
+  const parser = new JpegStreamParser();
+  const tracker = new faceModule.PassTracker(Math.max(5, Number(camera.face_log_gap_sec ?? 30)) * 1000);
+  const outbox = [];
+  let busy = false;
+  let sending = false;
+  let stopped = false;
+  let warned = false;
+  async function flush() {
+    if (sending) return;
+    sending = true;
+    try {
+      while (outbox.length) {
+        try { await postPass(config, camera, outbox[0]); outbox.shift(); }
+        catch (error) {
+          log({ camera: camera.name, event: "face_log_error", message: error instanceof Error ? error.message : String(error), waiting: outbox.length });
+          break;
+        }
+      }
+    } finally { sending = false; }
+  }
+  function closePasses() {
+    for (const pass of tracker.finished(Date.now())) {
+      outbox.push(pass);
+      // Keep at most 50 unsent passes (with pictures) while the internet is down.
+      if (outbox.length > 50) outbox.shift();
+    }
+    void flush();
+  }
+  const timer = setInterval(closePasses, 5000);
+  child.stdout.on("data", (chunk) => {
+    for (const frame of parser.push(chunk)) {
+      if (busy) continue;
+      const set = faceSets.get(camera.id);
+      if (!set?.people.length) continue;
+      busy = true;
+      const jpeg = Buffer.from(frame);
+      const now = Date.now();
+      faceModule.recogniseFaces(set.engine, jpeg, set.people, {
+        matchDistance: camera.face_match_distance ?? config.faceMatchDistance,
+        minDetectScore: camera.face_detect_score ?? config.faceDetectScore,
+      })
+        .then((found) => {
+          if (!warned && found.width && found.width < faceModule.MIN_FACE_PICTURE_WIDTH) {
+            warned = true;
+            log({ camera: camera.name, event: "face_check_picture_small", width: found.width, height: found.height, hint: "Faces are too small to recognise in this picture. Point this camera at its main (HD) stream and set max_width to 1920." });
+          }
+          if (found.people.length) {
+            const fresh = found.people.filter((p) => !tracker.open.has(p.name));
+            if (fresh.length) log({ camera: camera.name, event: "person_seen", people: fresh.map((p) => p.name) });
+          }
+          tracker.see(now, found.people, jpeg, found.width);
+        })
+        .catch((error) => log({ camera: camera.name, event: "face_log_error", message: error instanceof Error ? error.message : String(error) }))
+        .finally(() => { busy = false; });
+    }
+  });
+  child.stderr.on("data", (chunk) => {
+    const message = String(chunk).trim();
+    if (!isHarmlessFfmpegNoise(message)) log({ camera: camera.name, event: "ffmpeg", message: message.slice(0, 500) });
+  });
+  child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
+  child.on("exit", (code) => {
+    if (stopped) return;
+    log({ camera: camera.name, event: "face_log_source_stopped", code });
+    const restart = setTimeout(() => { worker.stop(); workers.delete(worker); startFaceLog(camera, config, workers); }, 5000);
+    restart.unref();
+  });
+  const worker = {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+      child.kill("SIGTERM");
+      // Send passes still open, so a restart does not lose them.
+      for (const pass of tracker.finished(Number.POSITIVE_INFINITY)) outbox.push(pass);
+      void flush();
+    },
+  };
+  workers.add(worker);
+  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)" });
+}
+
 async function main() {
   const path = resolve(process.argv[2] ?? "./vision-relay.json");
   const config = validateConfig(JSON.parse(await readFile(path, "utf8")));
@@ -375,7 +506,7 @@ async function main() {
     try { remote = await remoteConfiguration(config); }
     catch (error) { log({ event: "config_error", message: error instanceof Error ? error.message : String(error) }); }
     if (remote.timezone) config.timezone = remote.timezone;
-    log({ event: "config_loaded", cameras: (remote.cameras ?? []).map((c) => `${c.name}${Array.isArray(c.allowed_faces) ? ` (face check: ${c.allowed_faces.length} photo${c.allowed_faces.length === 1 ? "" : "s"})` : ""}`) });
+    log({ event: "config_loaded", cameras: (remote.cameras ?? []).map((c) => `${c.name}${Array.isArray(c.allowed_faces) ? ` (${c.face_log ? "arrivals log" : "face check"}: ${c.allowed_faces.length} photo${c.allowed_faces.length === 1 ? "" : "s"})` : ""}`) });
     const remoteById = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
     for (const local of config.cameras) {
       const remoteCamera = remoteById.get(local.id);
@@ -384,8 +515,18 @@ async function main() {
         continue;
       }
       const camera = { ...local, ...remoteCamera, source: local.source, name: local.name };
+      local.face_log = Boolean(remoteCamera?.face_log);
       await prepareFaces(camera, config);
       startCamera(camera, config, workers);
+      if (camera.face_log) {
+        try {
+          faceModule ??= await import("./face-check.mjs");
+          startFaceLog(camera, config, workers);
+          if (!camera.allowed_faces?.length) log({ camera: camera.name, event: "face_log_waiting", message: "Add photos of the people to recognise in the camera's Configure sheet" });
+        } catch (error) {
+          log({ camera: camera.name, event: "face_log_unavailable", message: `Put face-check.mjs next to vision-relay.mjs and run npm install (${error instanceof Error ? error.message : String(error)})` });
+        }
+      }
     }
   }
   await startAll();
@@ -395,7 +536,7 @@ async function main() {
       const current = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
       const changed = config.cameras.some((local) => {
         const next = current.get(local.id);
-        return next && ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key]));
+        return next && (Boolean(next.face_log) !== Boolean(local.face_log) || ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key])));
       });
       for (const local of config.cameras) {
         const next = current.get(local.id);

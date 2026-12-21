@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { authenticateRelay } from "@/lib/vision/relay-auth.server";
-import { FACE_RULE_PRIMITIVE, faceFromFileName, facesFolder } from "@/lib/vision/faces";
+import {
+  FACE_LOG_PRIMITIVE,
+  FACE_RULE_PRIMITIVE,
+  faceFromFileName,
+  facesFolder,
+} from "@/lib/vision/faces";
 
 export const Route = createFileRoute("/api/public/relay-config")({
   server: {
@@ -29,14 +34,15 @@ export const Route = createFileRoute("/api/public/relay-config")({
           .from("edge_gateways")
           .update({ last_seen_at: new Date().toISOString(), last_rejection_reason: null })
           .eq("id", gateway.id);
-        // Cameras with an active face rule get short-lived links to the photos
-        // of the people allowed there; the relay matches faces on site.
+        // Cameras with an active face rule (allowed people, or the arrivals and
+        // exits log) get short-lived links to the photos of the people on their
+        // list; the relay matches faces on site.
         const ids = (cameras ?? []).map((c) => c.id);
         const { data: faceRules } = await supabaseAdmin
           .from("detections")
-          .select("id")
+          .select("id,primitive")
           .eq("organization_id", gateway.organization_id)
-          .eq("primitive", FACE_RULE_PRIMITIVE)
+          .in("primitive", [FACE_RULE_PRIMITIVE, FACE_LOG_PRIMITIVE])
           .eq("is_active", true)
           .limit(100);
         const ruleIds = (faceRules ?? []).map((r) => r.id);
@@ -44,14 +50,21 @@ export const Route = createFileRoute("/api/public/relay-config")({
           ids.length && ruleIds.length
             ? await supabaseAdmin
                 .from("camera_detections")
-                .select("camera_id")
+                .select("camera_id,detection_id")
                 .in("camera_id", ids)
                 .in("detection_id", ruleIds)
-            : { data: [] as { camera_id: string }[] };
-        const faceCameras = new Set((faceLinks ?? []).map((l) => l.camera_id));
+            : { data: [] as { camera_id: string; detection_id: string }[] };
+        const primitiveOf = new Map((faceRules ?? []).map((r) => [r.id, r.primitive]));
+        const checkCameras = new Set<string>();
+        const logCameras = new Set<string>();
+        for (const link of faceLinks ?? []) {
+          if (primitiveOf.get(link.detection_id) === FACE_LOG_PRIMITIVE)
+            logCameras.add(link.camera_id);
+          else checkCameras.add(link.camera_id);
+        }
         const withFaces = await Promise.all(
           (cameras ?? []).map(async (c) => {
-            if (!faceCameras.has(c.id)) return c;
+            if (!checkCameras.has(c.id) && !logCameras.has(c.id)) return c;
             const folder = facesFolder({
               organization_id: gateway.organization_id,
               site_id: gateway.site_id,
@@ -70,7 +83,12 @@ export const Route = createFileRoute("/api/public/relay-config")({
               if (signed?.signedUrl)
                 allowed.push({ id: face.id, name: face.name, url: signed.signedUrl });
             }
-            return { ...c, allowed_faces: allowed };
+            return {
+              ...c,
+              allowed_faces: allowed,
+              face_check: checkCameras.has(c.id),
+              face_log: logCameras.has(c.id),
+            };
           }),
         );
         return Response.json(
