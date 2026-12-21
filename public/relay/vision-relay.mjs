@@ -537,14 +537,25 @@ async function main() {
     }
   }
   await startAll();
+  // A refresh can take longer than the interval (loading face photos); never run two at once.
+  let refreshing = false;
   const refresh = setInterval(async () => {
+    if (refreshing) return;
+    refreshing = true;
     try {
       const remote = await remoteConfiguration(config);
       const current = new Map((remote.cameras ?? []).map((camera) => [camera.id, camera]));
-      const changed = config.cameras.some((local) => {
+      const defaults = { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 };
+      const reasons = [];
+      for (const local of config.cameras) {
         const next = current.get(local.id);
-        return next && (Boolean(next.face_log) !== Boolean(local.face_log) || ["sampling_interval_sec", "monitoring_start", "monitoring_end", "daily_check_limit"].some((key) => next[key] !== (local[key] ?? { sampling_interval_sec: 5, monitoring_start: "00:00", monitoring_end: "23:59", daily_check_limit: 17280 }[key])));
-      });
+        if (!next) continue;
+        if (Boolean(next.face_log) !== Boolean(local.face_log)) reasons.push(`${local.name}: face_log`);
+        for (const key of Object.keys(defaults)) {
+          if (next[key] !== (local[key] ?? defaults[key])) reasons.push(`${local.name}: ${key}`);
+        }
+      }
+      const changed = reasons.length > 0;
       for (const local of config.cameras) {
         const next = current.get(local.id);
         if (next && faceSignature(next.allowed_faces) !== (faceSets.get(local.id)?.signature ?? "")) {
@@ -552,13 +563,14 @@ async function main() {
         }
       }
       if (changed) {
-        log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings" });
+        log({ event: "remote_config_changed", message: "Restarting camera readers with new monitoring settings", changed: reasons });
         for (const worker of workers) worker.stop();
         workers.clear();
         for (const local of config.cameras) Object.assign(local, current.get(local.id) ?? {});
         await startAll();
       }
     } catch (error) { log({ event: "config_refresh_error", message: error instanceof Error ? error.message : String(error) }); }
+    finally { refreshing = false; }
   }, Math.max(30, Number(config.configRefreshSec ?? 60)) * 1000);
   const stop = () => {
     if (stopping) return;
