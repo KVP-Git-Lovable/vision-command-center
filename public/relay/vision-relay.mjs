@@ -420,6 +420,7 @@ function startFaceLog(camera, config, workers) {
   let sending = false;
   let stopped = false;
   let warned = false;
+  let lastUnmatchedLog = 0;
   async function flush() {
     if (sending) return;
     sending = true;
@@ -458,6 +459,12 @@ function startFaceLog(camera, config, workers) {
           if (!warned && found.width && found.width < faceModule.MIN_FACE_PICTURE_WIDTH) {
             warned = true;
             log({ camera: camera.name, event: "face_check_picture_small", width: found.width, height: found.height, hint: "Faces are too small to recognise in this picture. Point this camera at its main (HD) stream and set max_width to 1920." });
+          }
+          // Faces seen but nobody matched: say how close the nearest match was
+          // (at most every 10 s), so a bad photo or a too-small face shows up.
+          if (found.seen && !found.people.length && Date.now() - lastUnmatchedLog > 10000) {
+            lastUnmatchedLog = Date.now();
+            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, needed: camera.face_match_distance ?? config.faceMatchDistance ?? faceModule.MATCH_DISTANCE });
           }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));

@@ -205,11 +205,15 @@ export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
   const match = limits.matchDistance ?? MATCH_DISTANCE;
   const faces = await describeFaces(engine, jpegBytes, limits.minDetectScore ?? MIN_DETECT_SCORE);
   const byName = new Map();
+  let closest = null;
   for (const face of faces) {
     let nearest = null;
     for (const person of people) {
       const d = distance(face.descriptor, person.descriptor);
       if (!nearest || d < nearest.distance) nearest = { name: person.name, distance: d };
+    }
+    if (nearest && (!closest || nearest.distance < closest.distance)) {
+      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width) };
     }
     if (!nearest || nearest.distance > match) continue;
     const current = byName.get(nearest.name);
@@ -217,7 +221,7 @@ export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
       byName.set(nearest.name, { name: nearest.name, distance: nearest.distance, box: face.box });
     }
   }
-  return { people: [...byName.values()], seen: faces.length, width: faces.width, height: faces.height };
+  return { people: [...byName.values()], seen: faces.length, closest, width: faces.width, height: faces.height };
 }
 
 /** A person not seen for this long has finished passing the camera. */
