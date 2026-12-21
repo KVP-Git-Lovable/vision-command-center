@@ -356,7 +356,8 @@ function startCamera(camera, config, workers) {
     if (stopped) return;
     log({ camera: camera.name, event: "source_stopped", code });
     motionChild?.kill("SIGTERM");
-    const timer = setTimeout(() => { workers.delete(worker); startCamera(camera, config, workers); }, 5000);
+    // If all readers were restarted meanwhile (new settings), this one stays stopped.
+    const timer = setTimeout(() => { if (stopped || !workers.has(worker)) return; workers.delete(worker); startCamera(camera, config, workers); }, 5000);
     timer.unref();
   });
   const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
@@ -484,7 +485,7 @@ function startFaceLog(camera, config, workers) {
   child.on("exit", (code) => {
     if (stopped) return;
     log({ camera: camera.name, event: "face_log_source_stopped", code });
-    const restart = setTimeout(() => { worker.stop(); workers.delete(worker); startFaceLog(camera, config, workers); }, 5000);
+    const restart = setTimeout(() => { if (stopped || !workers.has(worker)) return; worker.stop(); workers.delete(worker); startFaceLog(camera, config, workers); }, 5000);
     restart.unref();
   });
   const worker = {
