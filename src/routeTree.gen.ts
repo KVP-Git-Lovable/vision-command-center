@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ArrivalsRouteImport } from './routes/arrivals'
 import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
 import { Route as IncidentsRouteImport } from './routes/incidents'
 import { Route as LoginRouteImport } from './routes/login'
@@ -19,6 +20,7 @@ import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
 import { Route as PublicRelayRouteImport } from './routes/public/relay'
+import { Route as ApiPublicFaceLogRouteImport } from './routes/api/public/face-log'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
 import { Route as ApiPublicRelayConfigRouteImport } from './routes/api/public/relay-config'
 import { Route as ApiPublicStreamAuthRouteImport } from './routes/api/public/stream-auth'
@@ -27,6 +29,11 @@ import { Route as ApiPublicJobsVisionHealthRouteImport } from './routes/api/publ
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArrivalsRoute = ArrivalsRouteImport.update({
+  id: '/arrivals',
+  path: '/arrivals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DetectionStudioRoute = DetectionStudioRouteImport.update({
@@ -74,6 +81,11 @@ const PublicRelayRoute = PublicRelayRouteImport.update({
   path: '/public/relay',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicFaceLogRoute = ApiPublicFaceLogRouteImport.update({
+  id: '/api/public/face-log',
+  path: '/api/public/face-log',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
   id: '/api/public/ingest',
   path: '/api/public/ingest',
@@ -98,6 +110,7 @@ const ApiPublicJobsVisionHealthRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -107,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
+  '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -114,6 +128,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -123,6 +138,7 @@ export interface FileRoutesByTo {
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
+  '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -131,6 +147,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/arrivals': typeof ArrivalsRoute
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -140,6 +157,7 @@ export interface FileRoutesById {
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
+  '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -149,6 +167,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -158,6 +177,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/video-wall'
     | '/public/relay'
+    | '/api/public/face-log'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -165,6 +185,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -174,6 +195,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/video-wall'
     | '/public/relay'
+    | '/api/public/face-log'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -181,6 +203,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/arrivals'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -190,6 +213,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/video-wall'
     | '/public/relay'
+    | '/api/public/face-log'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -198,6 +222,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ArrivalsRoute: typeof ArrivalsRoute
   DetectionStudioRoute: typeof DetectionStudioRoute
   IncidentsRoute: typeof IncidentsRoute
   LoginRoute: typeof LoginRoute
@@ -207,6 +232,7 @@ export interface RootRouteChildren {
   UsersRoute: typeof UsersRoute
   VideoWallRoute: typeof VideoWallRoute
   PublicRelayRoute: typeof PublicRelayRoute
+  ApiPublicFaceLogRoute: typeof ApiPublicFaceLogRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
   ApiPublicRelayConfigRoute: typeof ApiPublicRelayConfigRoute
   ApiPublicStreamAuthRoute: typeof ApiPublicStreamAuthRoute
@@ -220,6 +246,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/arrivals': {
+      id: '/arrivals'
+      path: '/arrivals'
+      fullPath: '/arrivals'
+      preLoaderRoute: typeof ArrivalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/detection-studio': {
@@ -285,6 +318,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicRelayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/face-log': {
+      id: '/api/public/face-log'
+      path: '/api/public/face-log'
+      fullPath: '/api/public/face-log'
+      preLoaderRoute: typeof ApiPublicFaceLogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/ingest': {
       id: '/api/public/ingest'
       path: '/api/public/ingest'
@@ -318,6 +358,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ArrivalsRoute: ArrivalsRoute,
   DetectionStudioRoute: DetectionStudioRoute,
   IncidentsRoute: IncidentsRoute,
   LoginRoute: LoginRoute,
@@ -327,6 +368,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsersRoute: UsersRoute,
   VideoWallRoute: VideoWallRoute,
   PublicRelayRoute: PublicRelayRoute,
+  ApiPublicFaceLogRoute: ApiPublicFaceLogRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
   ApiPublicRelayConfigRoute: ApiPublicRelayConfigRoute,
   ApiPublicStreamAuthRoute: ApiPublicStreamAuthRoute,

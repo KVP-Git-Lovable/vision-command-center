@@ -15,7 +15,7 @@ import {
   windowFraction,
 } from "./rules";
 import { lovableVision } from "./model.server";
-import { FACE_RULE_PRIMITIVE, faceOutcome, type FaceReport } from "./faces";
+import { FACE_LOG_PRIMITIVE, FACE_RULE_PRIMITIVE, faceOutcome, type FaceReport } from "./faces";
 
 type Camera = Database["public"]["Tables"]["cameras"]["Row"];
 
@@ -171,7 +171,10 @@ export async function analyzeCamera(
     .in("id", ids)
     .eq("is_active", true)
     .limit(100);
-  let detections = (rows ?? []).filter((d) => scheduleActive(d.schedule, new Date(), timezone));
+  // Arrivals and exits are logged by the relay itself; never ask the AI about them.
+  let detections = (rows ?? []).filter(
+    (d) => d.primitive !== FACE_LOG_PRIMITIVE && scheduleActive(d.schedule, new Date(), timezone),
+  );
   // Face check (allowed people only): the on-site relay compares faces with
   // the allowed photos; the AI model only decides whether a person is present.
   const faceRules = detections.filter((d) => d.primitive === FACE_RULE_PRIMITIVE);
