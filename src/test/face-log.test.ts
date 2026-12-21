@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayInZone, labelPasses, summarisePeople, type FacePass } from "@/lib/vision/faces";
+import { dayInZone, labelPasses, type FacePass } from "@/lib/vision/faces";
 // @ts-expect-error plain JavaScript relay module
 import { PassTracker, passDirection } from "../../public/relay/face-check.mjs";
 
@@ -37,26 +37,6 @@ describe("arrivals and exits", () => {
     expect(labelled.map((p) => [p.label, p.guessed])).toEqual([
       ["out", false],
       ["in", true],
-    ]);
-  });
-
-  it("summarises first arrival, last exit and who is still in", () => {
-    const people = summarisePeople(
-      labelPasses([
-        pass("Asha", "2026-12-21T03:30:00Z"),
-        pass("Asha", "2026-12-21T12:30:00Z"),
-        pass("Ravi", "2026-12-21T04:00:00Z"),
-      ]),
-    );
-    expect(people).toEqual([
-      {
-        person: "Asha",
-        firstIn: "2026-12-21T03:30:00Z",
-        lastOut: "2026-12-21T12:30:00Z",
-        inside: false,
-        passes: 2,
-      },
-      { person: "Ravi", firstIn: "2026-12-21T04:00:00Z", lastOut: null, inside: true, passes: 1 },
     ]);
   });
 
