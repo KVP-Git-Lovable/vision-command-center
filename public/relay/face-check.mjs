@@ -280,19 +280,35 @@ export async function checkPicture(engine, jpegBytes, people, state, limits = {}
  */
 export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
   const match = limits.matchDistance ?? MATCH_DISTANCE;
+  const minPx = limits.minFacePx ?? 0;
+  const margin = limits.margin ?? 0;
   const faces = await describeFaces(engine, jpegBytes, limits.minDetectScore ?? MIN_DETECT_SCORE);
   const byName = new Map();
   let closest = null;
   for (const face of faces) {
-    let nearest = null;
+    // Nearest distance per person (several photos of one person count once).
+    const perPerson = new Map();
     for (const person of people) {
       const d = distance(face.descriptor, person.descriptor);
-      if (!nearest || d < nearest.distance) nearest = { name: person.name, distance: d };
+      if (!perPerson.has(person.name) || d < perPerson.get(person.name)) perPerson.set(person.name, d);
     }
+    const ranked = [...perPerson].sort((a, b) => a[1] - b[1]);
+    const nearest = ranked.length ? { name: ranked[0][0], distance: ranked[0][1] } : null;
+    const runnerUp = ranked.length > 1 ? ranked[1][1] : Infinity;
+    const reason = !nearest
+      ? "no_people"
+      : face.width < minPx
+        ? "too_small"
+        : nearest.distance > match
+          ? "too_far"
+          : runnerUp - nearest.distance < margin
+            ? "ambiguous"
+            : null;
     if (nearest && (!closest || nearest.distance < closest.distance)) {
-      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width) };
+      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width), reason };
     }
-    if (!nearest || nearest.distance > match) continue;
+    // A small face, or one about as close to two people, is not trusted.
+    if (reason) continue;
     const current = byName.get(nearest.name);
     if (!current || nearest.distance < current.distance) {
       byName.set(nearest.name, { name: nearest.name, distance: nearest.distance, box: face.box });

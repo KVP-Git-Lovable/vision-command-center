@@ -74,3 +74,20 @@ describe("arrivals and exits", () => {
     expect(passDirection(done, "left_to_right")).toBeNull();
   });
 });
+
+describe("arrivals log reader", () => {
+  it("crops to the walkway region before scaling", async () => {
+    // @ts-expect-error plain JavaScript relay module
+    const { faceLogArgs } = await import("../../public/relay/vision-relay.mjs");
+    const args: string[] = faceLogArgs({
+      source: "rtsp://127.0.0.1:8554/cam3hd",
+      face_log_region: [0.3, 0, 0.7, 1],
+      max_width: 3840,
+    });
+    expect(args[args.indexOf("-vf") + 1]).toContain(
+      "crop=iw*0.7:ih*1:iw*0.3:ih*0,scale='min(3840,iw)'",
+    );
+    const whole: string[] = faceLogArgs({ source: "rtsp://x/y" });
+    expect(whole[whole.indexOf("-vf") + 1]).not.toContain("crop=");
+  });
+});

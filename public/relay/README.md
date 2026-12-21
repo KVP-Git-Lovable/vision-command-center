@@ -48,6 +48,8 @@ Records each time a known person passes a camera, such as the entrance, as an in
 
 A pass starts when a person is first recognised and ends once they have not been seen for 30 seconds (`face_log_gap_sec`); it is logged with the time they were first seen. Arrived or left: set `"entry_direction"` on the camera in the settings file to say which way people move when they come in, as seen by the camera: `"towards_camera"`, `"away_from_camera"`, `"left_to_right"` or `"right_to_left"`. The relay then compares where the face was first and last seen. Without it, or when the movement is too small to tell, a person's passes alternate through the day: first arrived, then left, and so on. Someone who leaves with their back to the camera cannot be recognised, so their exit is missing and the next pass may be labelled wrong; a camera that sees faces in both directions works best. Optional: `face_log_fps` (default 2 pictures a second; one picture is checked at a time).
 
+Avoiding false matches: small, far-away faces of other people can look close to a known person. The log only accepts a face that is at least `face_log_min_px` wide (default 40), within `face_log_distance` of a photo (default 0.5, stricter than the face check), and clearly closer to one known person than to the next (`face_log_margin`, default 0.05); and a pass needs the person in at least `face_log_min_sightings` pictures (default 2). `"face_log_region": [x, y, width, height]` (fractions of the picture) makes the log look only at the walkway, so people sitting elsewhere in view are ignored; it also makes each search faster. Relay lines `face_not_matched` (with `why`) and `pass_ignored` show what was turned down.
+
 ## Container
 Keep `Dockerfile` and `vision-relay.mjs` together, then run:
 

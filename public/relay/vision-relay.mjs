@@ -396,6 +396,11 @@ async function postPass(config, camera, pass) {
   log({ camera: camera.name, event: "pass_logged", person: body.person, at: body.firstSeenAt, direction: direction ?? "by order" });
 }
 
+/** Part of the picture the arrivals log looks at, [x, y, width, height] as fractions, or null. */
+export function faceLogRegion(camera) {
+  return motionRegion({ motion_region: camera.face_log_region });
+}
+
 export function faceLogArgs(camera) {
   const source = camera.source;
   const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
@@ -406,7 +411,7 @@ export function faceLogArgs(camera) {
     ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
     "-i", source,
     // Skip pictures where nothing changed, but look at least every 5 seconds.
-    "-an", "-vf", `fps=${fps},scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.004)'`,
+    "-an", "-vf", `fps=${fps},${faceLogRegion(camera) ? `crop=iw*${faceLogRegion(camera)[2]}:ih*${faceLogRegion(camera)[3]}:iw*${faceLogRegion(camera)[0]}:ih*${faceLogRegion(camera)[1]},` : ""}scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.004)'`,
     "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "pipe:1",
   ];
 }
@@ -435,8 +440,15 @@ function startFaceLog(camera, config, workers) {
       }
     } finally { sending = false; }
   }
+  // A pass needs the person recognised in this many pictures: one lucky
+  // match of a stranger's small face is not logged.
+  const minSightings = Math.max(1, Number(camera.face_log_min_sightings ?? 2));
   function closePasses() {
     for (const pass of tracker.finished(Date.now())) {
+      if (pass.sightings < minSightings) {
+        log({ camera: camera.name, event: "pass_ignored", person: pass.person, sightings: pass.sightings, distance: Math.round(pass.distance * 1000) / 1000, reason: `seen in fewer than ${minSightings} pictures` });
+        continue;
+      }
       outbox.push(pass);
       // Keep at most 50 unsent passes (with pictures) while the internet is down.
       if (outbox.length > 50) outbox.shift();
@@ -453,7 +465,9 @@ function startFaceLog(camera, config, workers) {
       const jpeg = Buffer.from(frame);
       const now = Date.now();
       faceModule.recogniseFaces(set.engine, jpeg, set.people, {
-        matchDistance: camera.face_match_distance ?? config.faceMatchDistance,
+        matchDistance: camera.face_log_distance ?? 0.5,
+        minFacePx: camera.face_log_min_px ?? 40,
+        margin: camera.face_log_margin ?? 0.05,
         minDetectScore: camera.face_detect_score ?? config.faceDetectScore,
       })
         .then((found) => {
@@ -465,7 +479,7 @@ function startFaceLog(camera, config, workers) {
           // (at most every 10 s), so a bad photo or a too-small face shows up.
           if (found.seen && !found.people.length && Date.now() - lastUnmatchedLog > 10000) {
             lastUnmatchedLog = Date.now();
-            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, needed: camera.face_match_distance ?? config.faceMatchDistance ?? faceModule.MATCH_DISTANCE });
+            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, why: found.closest?.reason });
           }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));
@@ -499,7 +513,7 @@ function startFaceLog(camera, config, workers) {
     },
   };
   workers.add(worker);
-  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)" });
+  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)", region: faceLogRegion(camera) ?? "whole picture", max_distance: camera.face_log_distance ?? 0.5, min_face_px: camera.face_log_min_px ?? 40, min_sightings: minSightings });
 }
 
 async function main() {
