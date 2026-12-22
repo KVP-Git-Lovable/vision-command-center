@@ -71,6 +71,13 @@
       "when": 1797336857996,
       "tag": "0009_apply_existing_schema_to_new_backend",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797937318964,
+      "tag": "0010_camera_health_covers_every_camera_that_sends_pictures",
+      "breakpoints": true
     }
   ]
 }
