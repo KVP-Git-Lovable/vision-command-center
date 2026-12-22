@@ -69,6 +69,28 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
     }
   }
 
+  const teach = useServerFn(teachFaceSnap);
+  /** Saves a snap of someone the relay saw at this camera under the typed name. */
+  async function saveSnap(file: string) {
+    if (name.trim().length < 2) {
+      toast.error("Type the person's name first");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await teach({ data: { cameraId, file, name: name.trim() } });
+      qc.setQueryData(key, result.faces);
+      qc.setQueryData(["face-snaps", cameraId], result.snaps);
+      setName("");
+      setMode(null);
+      toast.success("Photo added. The relay picks it up within a minute.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Photo could not be added");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function fromFile(file: File | undefined) {
     if (!file) return;
     await save(await photoAsJpeg(file));
@@ -106,7 +128,7 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}><Upload /> Upload</Button>
         </div>
         <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => void fromFile(e.target.files?.[0])} />
-        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onClose={() => setMode(null)} />}
+        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onUseSnap={(file) => void saveSnap(file)} onClose={() => setMode(null)} />}
         {mode === "webcam" && <Webcam busy={busy} onUse={(photo) => void save(photo)} onClose={() => setMode(null)} />}
       </div>
     </div>
@@ -114,15 +136,39 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
 }
 
 /** The CCTV camera's latest picture, refreshed every few seconds. */
-function CameraPicture({ cameraId, busy, onUse, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onClose: () => void }) {
+function CameraPicture({ cameraId, busy, onUse, onUseSnap, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onUseSnap: (file: string) => void; onClose: () => void }) {
   const latest = useServerFn(latestCameraPicture);
+  const listSnaps = useServerFn(listFaceSnaps);
   const picture = useQuery({
     queryKey: ["latest-camera-picture", cameraId],
     queryFn: () => latest({ data: { cameraId } }),
     refetchInterval: 5000,
   });
+  // Faces the relay saw walking past, newest first: no waiting for the next picture.
+  const snaps = useQuery({
+    queryKey: ["face-snaps", cameraId],
+    queryFn: () => listSnaps({ data: { cameraId } }),
+    refetchInterval: 10000,
+  });
+  const [picked, setPicked] = useState<string | null>(null);
+  const recent = (snaps.data ?? []).slice(0, 12);
   return (
     <div className="rounded border p-2">
+      {recent.length > 0 && (
+        <div className="mb-3">
+          <p className="text-[10px] text-muted-foreground">People seen at this camera (newest first, updates by itself). Tap the face of the person whose name you typed, then save it.</p>
+          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+            {recent.map((s) => (
+              <button key={s.file} type="button" onClick={() => setPicked(picked === s.file ? null : s.file)} className={`shrink-0 rounded border-2 ${picked === s.file ? "border-primary" : "border-transparent"}`} title={new Date(s.seenAt).toLocaleString()}>
+                {s.url ? <img src={s.url} alt="Face seen at this camera" className="h-20 w-20 rounded object-cover" /> : <div className="h-20 w-20 rounded bg-muted" />}
+                <span className="block text-[10px] text-muted-foreground">{new Date(s.seenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+              </button>
+            ))}
+          </div>
+          <Button type="button" size="sm" className="mt-2 w-full" disabled={busy || !picked} onClick={() => picked && onUseSnap(picked)}>{busy ? "Adding…" : picked ? "Save this face" : "Tap a face above"}</Button>
+          <p className="mt-3 text-[10px] text-muted-foreground">Or use the camera's latest full picture:</p>
+        </div>
+      )}
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
         <span>Ask the person to stand facing the camera (movement at the door sends a fresh picture).{picture.data?.at ? ` Picture from ${new Date(picture.data.at).toLocaleTimeString()}.` : ""}</span>
         <span className="flex shrink-0">
