@@ -547,7 +547,12 @@ function startFaceLog(camera, config, workers) {
             lastSnapAt = Date.now();
             faceModule.cropFace(set.engine, jpeg, unmatched.box)
               .then((snap) => postFaceSnap(config, camera, snap, unmatched))
-              .catch((error) => log({ camera: camera.name, event: "face_snap_error", message: error instanceof Error ? error.message : String(error) }));
+              .catch((error) => {
+                const message = error instanceof Error ? error.message : String(error);
+                // The app has not been updated yet: try again in an hour.
+                if (/returned 404/.test(message)) lastSnapAt = Date.now() + 3600000;
+                log({ camera: camera.name, event: "face_snap_error", message });
+              });
           }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));
