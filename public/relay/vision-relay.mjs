@@ -100,6 +100,7 @@ async function readJson(response) {
 const faceSets = new Map();
 const faceCache = new Map();
 let faceModule = null;
+let sfacePromise = null;
 
 function faceSignature(list) {
   return (list ?? []).map((f) => f.id).sort().join("|");
@@ -113,21 +114,28 @@ async function prepareFaces(camera, config) {
   if (current && current.signature === signature) return;
   try {
     faceModule ??= await import("./face-check.mjs");
+    // The stronger recogniser (SFace) is fetched once, before the models load.
+    sfacePromise ??= faceModule.ensureSfaceModel(undefined, log).catch((error) => {
+      log({ event: "sface_unavailable", message: error instanceof Error ? error.message : String(error) });
+      return false;
+    });
+    await sfacePromise;
     const engine = await faceModule.loadFaceEngine();
     const people = [];
     for (const face of list) {
-      let descriptor = faceCache.get(face.id);
-      if (descriptor === undefined) {
+      let reference = faceCache.get(face.id);
+      if (reference === undefined) {
         const response = await fetch(face.url, { signal: AbortSignal.timeout(30000) });
         if (!response.ok) throw new Error(`Photo of ${face.name} could not be downloaded (${response.status})`);
-        descriptor = await faceModule.referenceDescriptor(engine, Buffer.from(await response.arrayBuffer()));
-        faceCache.set(face.id, descriptor);
-        if (!descriptor) log({ camera: camera.name, event: "face_photo_without_face", person: face.name });
+        reference = await faceModule.referenceFace(engine, Buffer.from(await response.arrayBuffer()));
+        faceCache.set(face.id, reference);
+        if (!reference) log({ camera: camera.name, event: "face_photo_without_face", person: face.name });
       }
-      if (descriptor) people.push({ name: face.name, descriptor });
+      if (reference) people.push({ name: face.name, descriptor: reference.descriptor, embedding: reference.embedding });
     }
-    faceSets.set(camera.id, { signature, people, state: current?.state ?? {}, engine });
-    log({ camera: camera.name, event: "face_check_ready", people: people.map((p) => p.name) });
+    const sface = people.length > 0 && people.every((p) => p.embedding);
+    faceSets.set(camera.id, { signature, people, state: current?.state ?? {}, engine, sface });
+    log({ camera: camera.name, event: "face_check_ready", people: people.map((p) => p.name), recogniser: sface ? "sface" : "basic" });
   } catch (error) {
     log({ camera: camera.name, event: "face_check_unavailable", message: error instanceof Error ? error.message : String(error) });
   }
@@ -311,7 +319,19 @@ function startCamera(camera, config, workers) {
     if (report?.authorized_recently) return endWatch(frame, report, "allowed_recently");
     if (Date.now() - watch.start >= faceWaitMs) return endWatch(watch.motionFrame ?? frame, report, "no_face");
   }
+  // Watchdog: a stream that hangs (for example the local stream server froze)
+  // leaves ffmpeg waiting forever; restart the reader when no picture comes.
+  let lastDataAt = Date.now();
+  const stallMs = region ? 60_000 : Math.max(120_000, 2 * heartbeatMs);
+  const watchdog = setInterval(() => {
+    if (stopped || Date.now() - lastDataAt < stallMs) return;
+    log({ camera: camera.name, event: "source_stalled", seconds: Math.round((Date.now() - lastDataAt) / 1000) });
+    lastDataAt = Date.now();
+    child.kill("SIGKILL");
+  }, 15_000);
+  watchdog.unref();
   child.stdout.on("data", (chunk) => {
+    lastDataAt = Date.now();
     for (const frame of parser.push(chunk)) {
       if (!withinMonitoringHours(new Date(), config.timezone, camera.monitoring_start, camera.monitoring_end)) continue;
       const now = Date.now();
@@ -353,6 +373,7 @@ function startCamera(camera, config, workers) {
   });
   child.on("error", (error) => log({ camera: camera.name, event: "process_error", message: error.message }));
   child.on("exit", (code) => {
+    clearInterval(watchdog);
     if (stopped) return;
     log({ camera: camera.name, event: "source_stopped", code });
     motionChild?.kill("SIGTERM");
@@ -360,7 +381,7 @@ function startCamera(camera, config, workers) {
     const timer = setTimeout(() => { if (stopped || !workers.has(worker)) return; workers.delete(worker); startCamera(camera, config, workers); }, 5000);
     timer.unref();
   });
-  const worker = { stop: () => { stopped = true; child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
+  const worker = { stop: () => { stopped = true; clearInterval(watchdog); child.kill("SIGTERM"); motionChild?.kill("SIGTERM"); } };
   workers.add(worker);
   log({ camera: camera.name, event: "source_started", interval: camera.sampling_interval_sec ?? 5, ...(region ? { motion_region: region } : {}) });
 }
@@ -396,6 +417,37 @@ async function postPass(config, camera, pass) {
   log({ camera: camera.name, event: "pass_logged", person: body.person, at: body.firstSeenAt, direction: direction ?? "by order" });
 }
 
+// A face big enough to recognise that matched nobody is sent to the app as a
+// small snap, so someone can tap "This is Shravan" and the snap becomes one of
+// his photos, taken from this camera's own angle.
+async function postFaceSnap(config, camera, snap, found) {
+  if (config.dryRun) {
+    log({ camera: camera.name, event: "dry_run_face_snap", face_px: found.face_px, distance: found.distance });
+    return;
+  }
+  const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/face-snap`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
+    body: JSON.stringify({
+      cameraId: camera.id,
+      seenAt: new Date().toISOString(),
+      facePx: found.face_px,
+      nearest: found.name,
+      distance: found.distance,
+      snapshot: `data:image/jpeg;base64,${Buffer.from(snap).toString("base64")}`,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const result = await readJson(response);
+  if (!response.ok) throw new Error(result.error ?? `Face snap returned ${response.status}`);
+  log({ camera: camera.name, event: "face_snap_saved", face_px: found.face_px, nearest: found.name, distance: found.distance });
+}
+
+/** Part of the picture the arrivals log looks at, [x, y, width, height] as fractions, or null. */
+export function faceLogRegion(camera) {
+  return motionRegion({ motion_region: camera.face_log_region });
+}
+
 export function faceLogArgs(camera) {
   const source = camera.source;
   const fileSource = !/^[a-z][a-z0-9+.-]*:\/\//i.test(source) || source.startsWith("file:");
@@ -406,7 +458,7 @@ export function faceLogArgs(camera) {
     ...(fileSource ? ["-stream_loop", "-1", "-re"] : ["-rtsp_transport", "tcp", "-fflags", "nobuffer"]),
     "-i", source,
     // Skip pictures where nothing changed, but look at least every 5 seconds.
-    "-an", "-vf", `fps=${fps},scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.004)'`,
+    "-an", "-vf", `fps=${fps},${faceLogRegion(camera) ? `crop=iw*${faceLogRegion(camera)[2]}:ih*${faceLogRegion(camera)[3]}:iw*${faceLogRegion(camera)[0]}:ih*${faceLogRegion(camera)[1]},` : ""}scale='min(${maxWidth},iw)':-2,select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.004)'`,
     "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "pipe:1",
   ];
 }
@@ -422,6 +474,9 @@ function startFaceLog(camera, config, workers) {
   let stopped = false;
   let warned = false;
   let lastUnmatchedLog = 0;
+  let lastSnapAt = 0;
+  // face_snap_sec: 0 switches the snaps off; default one every 10 seconds at most.
+  const snapEveryMs = Math.max(0, Number(camera.face_snap_sec ?? 10)) * 1000;
   async function flush() {
     if (sending) return;
     sending = true;
@@ -435,16 +490,33 @@ function startFaceLog(camera, config, workers) {
       }
     } finally { sending = false; }
   }
+  // A pass needs the person recognised in this many pictures: one lucky
+  // match of a stranger's small face is not logged.
+  const minSightings = Math.max(1, Number(camera.face_log_min_sightings ?? 2));
   function closePasses() {
     for (const pass of tracker.finished(Date.now())) {
+      if (pass.sightings < minSightings) {
+        log({ camera: camera.name, event: "pass_ignored", person: pass.person, sightings: pass.sightings, distance: Math.round(pass.distance * 1000) / 1000, reason: `seen in fewer than ${minSightings} pictures` });
+        continue;
+      }
       outbox.push(pass);
       // Keep at most 50 unsent passes (with pictures) while the internet is down.
       if (outbox.length > 50) outbox.shift();
     }
     void flush();
   }
-  const timer = setInterval(closePasses, 5000);
+  let lastDataAt = Date.now();
+  const timer = setInterval(() => {
+    closePasses();
+    // Pictures come at least every 5 s; a minute of silence means the stream hung.
+    if (!stopped && Date.now() - lastDataAt > 60_000) {
+      log({ camera: camera.name, event: "face_log_source_stalled", seconds: Math.round((Date.now() - lastDataAt) / 1000) });
+      lastDataAt = Date.now();
+      child.kill("SIGKILL");
+    }
+  }, 5000);
   child.stdout.on("data", (chunk) => {
+    lastDataAt = Date.now();
     for (const frame of parser.push(chunk)) {
       if (busy) continue;
       const set = faceSets.get(camera.id);
@@ -452,8 +524,11 @@ function startFaceLog(camera, config, workers) {
       busy = true;
       const jpeg = Buffer.from(frame);
       const now = Date.now();
+      // SFace scores differently from the basic recogniser and holds up on smaller faces.
       faceModule.recogniseFaces(set.engine, jpeg, set.people, {
-        matchDistance: camera.face_match_distance ?? config.faceMatchDistance,
+        matchDistance: camera.face_log_distance ?? (set.sface ? 0.55 : 0.5),
+        minFacePx: camera.face_log_min_px ?? (set.sface ? 32 : 40),
+        margin: camera.face_log_margin ?? (set.sface ? 0.08 : 0.05),
         minDetectScore: camera.face_detect_score ?? config.faceDetectScore,
       })
         .then((found) => {
@@ -465,7 +540,19 @@ function startFaceLog(camera, config, workers) {
           // (at most every 10 s), so a bad photo or a too-small face shows up.
           if (found.seen && !found.people.length && Date.now() - lastUnmatchedLog > 10000) {
             lastUnmatchedLog = Date.now();
-            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, needed: camera.face_match_distance ?? config.faceMatchDistance ?? faceModule.MATCH_DISTANCE });
+            log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, why: found.closest?.reason });
+          }
+          const unmatched = found.closest;
+          if (snapEveryMs && !found.people.length && unmatched?.box && (unmatched.reason === "too_far" || unmatched.reason === "ambiguous") && Date.now() - lastSnapAt > snapEveryMs) {
+            lastSnapAt = Date.now();
+            faceModule.cropFace(set.engine, jpeg, unmatched.box)
+              .then((snap) => postFaceSnap(config, camera, snap, unmatched))
+              .catch((error) => {
+                const message = error instanceof Error ? error.message : String(error);
+                // The app has not been updated yet: try again in an hour.
+                if (/returned 404/.test(message)) lastSnapAt = Date.now() + 3600000;
+                log({ camera: camera.name, event: "face_snap_error", message });
+              });
           }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));
@@ -499,7 +586,7 @@ function startFaceLog(camera, config, workers) {
     },
   };
   workers.add(worker);
-  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)" });
+  log({ camera: camera.name, event: "face_log_started", entry_direction: camera.entry_direction ?? "not set (arrivals and exits alternate)", region: faceLogRegion(camera) ?? "whole picture", min_sightings: minSightings });
 }
 
 async function main() {

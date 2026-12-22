@@ -20,6 +20,7 @@ import { Route as UsersRouteImport } from './routes/users'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
 import { Route as PublicRelayRouteImport } from './routes/public/relay'
 import { Route as ApiPublicFaceLogRouteImport } from './routes/api/public/face-log'
+import { Route as ApiPublicFaceSnapRouteImport } from './routes/api/public/face-snap'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
 import { Route as ApiPublicRelayConfigRouteImport } from './routes/api/public/relay-config'
 import { Route as ApiPublicStreamAuthRouteImport } from './routes/api/public/stream-auth'
@@ -80,6 +81,11 @@ const ApiPublicFaceLogRoute = ApiPublicFaceLogRouteImport.update({
   path: '/api/public/face-log',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicFaceSnapRoute = ApiPublicFaceSnapRouteImport.update({
+  id: '/api/public/face-snap',
+  path: '/api/public/face-snap',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
   id: '/api/public/ingest',
   path: '/api/public/ingest',
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
+  '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
+  '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/video-wall': typeof VideoWallRoute
   '/public/relay': typeof PublicRelayRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
+  '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/api/public/relay-config': typeof ApiPublicRelayConfigRoute
   '/api/public/stream-auth': typeof ApiPublicStreamAuthRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/video-wall'
     | '/public/relay'
     | '/api/public/face-log'
+    | '/api/public/face-snap'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
     | '/video-wall'
     | '/public/relay'
     | '/api/public/face-log'
+    | '/api/public/face-snap'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
     | '/video-wall'
     | '/public/relay'
     | '/api/public/face-log'
+    | '/api/public/face-snap'
     | '/api/public/ingest'
     | '/api/public/relay-config'
     | '/api/public/stream-auth'
@@ -220,6 +232,7 @@ export interface RootRouteChildren {
   VideoWallRoute: typeof VideoWallRoute
   PublicRelayRoute: typeof PublicRelayRoute
   ApiPublicFaceLogRoute: typeof ApiPublicFaceLogRoute
+  ApiPublicFaceSnapRoute: typeof ApiPublicFaceSnapRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
   ApiPublicRelayConfigRoute: typeof ApiPublicRelayConfigRoute
   ApiPublicStreamAuthRoute: typeof ApiPublicStreamAuthRoute
@@ -305,6 +318,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicFaceLogRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/face-snap': {
+      id: '/api/public/face-snap'
+      path: '/api/public/face-snap'
+      fullPath: '/api/public/face-snap'
+      preLoaderRoute: typeof ApiPublicFaceSnapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/ingest': {
       id: '/api/public/ingest'
       path: '/api/public/ingest'
@@ -348,6 +368,7 @@ const rootRouteChildren: RootRouteChildren = {
   VideoWallRoute: VideoWallRoute,
   PublicRelayRoute: PublicRelayRoute,
   ApiPublicFaceLogRoute: ApiPublicFaceLogRoute,
+  ApiPublicFaceSnapRoute: ApiPublicFaceSnapRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
   ApiPublicRelayConfigRoute: ApiPublicRelayConfigRoute,
   ApiPublicStreamAuthRoute: ApiPublicStreamAuthRoute,

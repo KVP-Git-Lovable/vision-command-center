@@ -3,7 +3,14 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { MAX_ALLOWED_FACES, faceFileName, faceFromFileName, facesFolder } from "./faces";
+import {
+  MAX_ALLOWED_FACES,
+  faceFileName,
+  faceFromFileName,
+  faceSnapFromFileName,
+  faceSnapsFolder,
+  facesFolder,
+} from "./faces";
 
 const cameraInput = z.object({ cameraId: z.uuid() });
 
@@ -149,4 +156,75 @@ export const viewAllowedFaces = createServerFn({ method: "GET" })
       .single();
     if (!camera) return [];
     return listFaces(camera);
+  });
+
+async function listSnaps(camera: { organization_id: string; site_id: string; id: string }) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const folder = faceSnapsFolder(camera);
+  const { data: files, error } = await supabaseAdmin.storage
+    .from("baselines")
+    .list(folder, { limit: 200 });
+  if (error) throw new Error(error.message);
+  const named = (files ?? [])
+    .map((file) => ({ file: file.name, snap: faceSnapFromFileName(file.name) }))
+    .filter((f) => f.snap)
+    .sort((a, b) => b.file.localeCompare(a.file));
+  if (!named.length) return [];
+  const { data: signed } = await supabaseAdmin.storage.from("baselines").createSignedUrls(
+    named.map((f) => `${folder}/${f.file}`),
+    600,
+  );
+  return named.map((f, i) => ({ file: f.file, ...f.snap!, url: signed?.[i]?.signedUrl ?? null }));
+}
+
+const snapInput = cameraInput.extend({ file: z.string().regex(/^\d{10,16}__\d{1,5}\.jpg$/) });
+
+/** Faces the relay saw at this camera but could not recognise, newest first. */
+export const listFaceSnaps = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(cameraInput)
+  .handler(async ({ data, context }) => {
+    const camera = await managedCamera(context.supabase, data.cameraId);
+    return listSnaps(camera);
+  });
+
+/** "This is <name>": the snap becomes one of that person's photos. */
+export const teachFaceSnap = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(snapInput.extend({ name: z.string().trim().min(2).max(60) }))
+  .handler(async ({ data, context }) => {
+    const camera = await managedCamera(context.supabase, data.cameraId);
+    const existing = await listFaces(camera);
+    if (existing.length >= MAX_ALLOWED_FACES) {
+      throw new Error(
+        `At most ${MAX_ALLOWED_FACES} photos per camera. Remove an older photo first.`,
+      );
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const from = `${faceSnapsFolder(camera)}/${data.file}`;
+    const to = `${facesFolder(camera)}/${faceFileName(crypto.randomUUID(), data.name)}`;
+    const { error } = await supabaseAdmin.storage.from("baselines").move(from, to);
+    if (error) throw new Error(error.message);
+    await supabaseAdmin.from("audit_log").insert({
+      organization_id: camera.organization_id,
+      user_id: context.userId,
+      entity_id: camera.id,
+      action: "allowed_face_added",
+      detail: { name: data.name, source: "unrecognised_snap", snap: data.file },
+    });
+    return { faces: await listFaces(camera), snaps: await listSnaps(camera) };
+  });
+
+/** Throws away a snap (not a known person, or a poor picture). */
+export const dismissFaceSnap = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(snapInput)
+  .handler(async ({ data, context }) => {
+    const camera = await managedCamera(context.supabase, data.cameraId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.storage
+      .from("baselines")
+      .remove([`${faceSnapsFolder(camera)}/${data.file}`]);
+    if (error) throw new Error(error.message);
+    return listSnaps(camera);
   });

@@ -4,10 +4,31 @@
  * on-site Vision Relay downloads them and does the face matching itself.
  */
 export const FACE_RULE_PRIMITIVE = "face_allowlist";
-export const MAX_ALLOWED_FACES = 10;
+export const MAX_ALLOWED_FACES = 24;
 
 export function facesFolder(camera: { organization_id: string; site_id: string; id: string }) {
   return `${camera.organization_id}/${camera.site_id}/${camera.id}/faces`;
+}
+
+/**
+ * Snaps of faces the relay saw but could not recognise, kept so someone can
+ * say who it was: the snap then becomes a photo of that person taken from the
+ * camera's own angle. Named <epoch ms>__<face px>.jpg; only the newest are kept.
+ */
+export const MAX_FACE_SNAPS = 40;
+
+export function faceSnapsFolder(camera: { organization_id: string; site_id: string; id: string }) {
+  return `${camera.organization_id}/${camera.site_id}/${camera.id}/face-snaps`;
+}
+
+export function faceSnapFileName(seenAt: number, facePx: number) {
+  return `${Math.round(seenAt)}__${Math.round(facePx)}.jpg`;
+}
+
+export function faceSnapFromFileName(fileName: string) {
+  const match = /^(\d{10,16})__(\d{1,5})\.jpg$/.exec(fileName);
+  if (!match) return null;
+  return { seenAt: new Date(Number(match[1])).toISOString(), facePx: Number(match[2]) };
 }
 
 export function faceFileName(id: string, name: string) {
