@@ -96,3 +96,26 @@ export function parseLiveStreams(raw: string | undefined): Record<string, string
     return {};
   }
 }
+
+/**
+ * The Vision Relay can run next to MediaMTX on the VPS and read the camera
+ * streams with its own login (MEDIAMTX_RELAY_USER / MEDIAMTX_RELAY_PASS)
+ * instead of a viewer pass. Read only: this login can never publish.
+ * Both values must be set and the password must be at least 16 characters.
+ */
+export function isRelayReader(
+  user: string,
+  password: string,
+  relayUser: string | undefined,
+  relayPass: string | undefined,
+): boolean {
+  if (!relayUser || !relayPass || relayPass.length < 16) return false;
+  const u = user.trim();
+  const p = password.trim();
+  let diff = (u.length ^ relayUser.length) | (p.length ^ relayPass.length);
+  for (let i = 0; i < Math.max(u.length, relayUser.length); i++)
+    diff |= (u.charCodeAt(i) || 0) ^ (relayUser.charCodeAt(i) || 0);
+  for (let i = 0; i < Math.max(p.length, relayPass.length); i++)
+    diff |= (p.charCodeAt(i) || 0) ^ (relayPass.charCodeAt(i) || 0);
+  return diff === 0;
+}

@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { verifyStreamToken } from "@/lib/vision/stream-token";
+import { isRelayReader, verifyStreamToken } from "@/lib/vision/stream-token";
 
 // MediaMTX external HTTP authentication (authMethod: http).
 // MediaMTX POSTs here before every publish or read; 2xx allows it, anything else refuses it.
-// - read / playback: needs a viewer token from getStreamToken for exactly this path.
+// - read / playback: needs a viewer token from getStreamToken for exactly this path,
+//   or (read only) the relay's own login MEDIAMTX_RELAY_USER / MEDIAMTX_RELAY_PASS, for a
+//   Vision Relay running next to MediaMTX on the VPS.
 // - publish: needs MEDIAMTX_PUBLISH_USER / MEDIAMTX_PUBLISH_PASS. If those are not set,
 //   publishing is only accepted from the same machine (local testing).
 const body = z.object({
@@ -40,6 +42,17 @@ export const Route = createFileRoute("/api/public/stream-auth")({
       POST: async ({ request }) => {
         try {
           const req = body.parse(await request.json());
+          if (
+            req.action === "read" &&
+            req.user &&
+            isRelayReader(
+              req.user,
+              req.password,
+              env("MEDIAMTX_RELAY_USER"),
+              env("MEDIAMTX_RELAY_PASS"),
+            )
+          )
+            return new Response(null, { status: 200 });
           if (req.action === "read" || req.action === "playback") {
             const fromQuery = new URLSearchParams(req.query).get("token");
             const token = req.token || fromQuery;
