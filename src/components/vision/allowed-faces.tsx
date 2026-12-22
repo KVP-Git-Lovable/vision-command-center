@@ -6,9 +6,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   addAllowedFace,
+  dismissFaceSnap,
   latestCameraPicture,
   listAllowedFaces,
+  listFaceSnaps,
   removeAllowedFace,
+  teachFaceSnap,
 } from "@/lib/vision/faces.functions";
 
 /** Reads a picture file and returns a JPEG data URL no wider or taller than 1024 px. */
@@ -94,6 +97,7 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
         ))}
         {faces.data?.length === 0 && <p className="text-[10px] text-muted-foreground">No photos yet.</p>}
       </div>
+      <UnrecognisedFaces cameraId={cameraId} names={[...new Set((faces.data ?? []).map((f) => f.name))]} />
       <div className="mt-3 grid gap-2">
         <input placeholder="Person's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
         <div className="grid grid-cols-3 gap-2">
@@ -176,6 +180,63 @@ function Webcam({ busy, onUse, onClose }: { busy: boolean; onUse: (photo: string
           ? <Button type="button" size="sm" variant="outline" onClick={() => setShot(null)}>Retake</Button>
           : <Button type="button" size="sm" variant="outline" disabled={!!error} onClick={capture}><Camera /> Capture</Button>}
         <Button type="button" size="sm" disabled={busy || !shot} onClick={() => shot && onUse(shot)}>{busy ? "Adding…" : "Use this photo"}</Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Faces the relay saw at this camera but could not recognise. Saying who it
+ * was turns the snap into a photo of that person from this camera's own
+ * angle, which matches far better than a photo taken face-on.
+ */
+function UnrecognisedFaces({ cameraId, names }: { cameraId: string; names: string[] }) {
+  const qc = useQueryClient();
+  const list = useServerFn(listFaceSnaps);
+  const teach = useServerFn(teachFaceSnap);
+  const dismiss = useServerFn(dismissFaceSnap);
+  const key = ["face-snaps", cameraId];
+  const snaps = useQuery({ queryKey: key, queryFn: () => list({ data: { cameraId } }), refetchInterval: 60000 });
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!snaps.data?.length) return null;
+  async function act(file: string, name?: string) {
+    setBusy(file);
+    try {
+      if (name) {
+        const result = await teach({ data: { cameraId, file, name } });
+        qc.setQueryData(["allowed-faces", cameraId], result.faces);
+        qc.setQueryData(key, result.snaps);
+        toast.success(`Saved as ${name}. The relay picks it up within a minute.`);
+      } else {
+        qc.setQueryData(key, await dismiss({ data: { cameraId, file } }));
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="mt-4 border-t pt-3">
+      <p className="text-xs">Faces not recognised ({snaps.data.length})</p>
+      <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+        Seen by this camera but not matched to anyone. If you know who it is, tap the name: the picture becomes one of their photos, taken from this camera's angle, so they are recognised more easily next time. Only save clear pictures of the right person; remove the rest.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-3">
+        {snaps.data.map((s) => (
+          <figure key={s.file} className="w-28 text-center">
+            {s.url ? <img src={s.url} alt="Unrecognised face" className="h-28 w-28 rounded object-cover" /> : <div className="h-28 w-28 rounded bg-muted" />}
+            <figcaption className="mt-1 text-[10px] text-muted-foreground">
+              {new Date(s.seenAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            </figcaption>
+            <div className="mt-1 grid gap-1">
+              {names.map((n) => (
+                <Button key={n} type="button" size="sm" variant="outline" className="h-6 text-[10px]" disabled={busy === s.file} onClick={() => void act(s.file, n)}>This is {n}</Button>
+              ))}
+              <Button type="button" size="sm" variant="ghost" className="h-6 text-[10px]" disabled={busy === s.file} onClick={() => void act(s.file)}><Trash2 /> Remove</Button>
+            </div>
+          </figure>
+        ))}
       </div>
     </div>
   );

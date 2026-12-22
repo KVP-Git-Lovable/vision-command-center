@@ -52,6 +52,8 @@ Stronger recogniser: with `onnxruntime-web` installed (in `package.json`; `start
 
 Avoiding false matches: small, far-away faces of other people can look close to a known person. The log only accepts a face that is at least `face_log_min_px` wide (default 40), within `face_log_distance` of a photo (default 0.5, stricter than the face check), and clearly closer to one known person than to the next (`face_log_margin`, default 0.05); and a pass needs the person in at least `face_log_min_sightings` pictures (default 2). `"face_log_region": [x, y, width, height]` (fractions of the picture) makes the log look only at the walkway, so people sitting elsewhere in view are ignored; it also makes each search faster. Relay lines `face_not_matched` (with `why`) and `pass_ignored` show what was turned down.
 
+Teaching from real walk-ins: when a face big enough to recognise matches nobody, the relay sends a small snap of it to the app (at most one every 20 seconds, `face_snap_sec`; 0 switches it off; `face_snap_saved` in the window). The camera's **Known people** section then lists them under **Faces not recognised**. Tap **This is Ansel** on a clear picture of Ansel and it becomes one of his photos, taken from this camera's own angle, which matches far better than a photo taken face on; **Remove** throws a snap away. Three to five snaps per person, from different walk-ins, work best. The app keeps the newest 40 snaps.
+
 ## Container
 Keep `Dockerfile` and `vision-relay.mjs` together, then run:
 

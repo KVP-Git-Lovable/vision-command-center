@@ -417,6 +417,32 @@ async function postPass(config, camera, pass) {
   log({ camera: camera.name, event: "pass_logged", person: body.person, at: body.firstSeenAt, direction: direction ?? "by order" });
 }
 
+// A face big enough to recognise that matched nobody is sent to the app as a
+// small snap, so someone can tap "This is Shravan" and the snap becomes one of
+// his photos, taken from this camera's own angle.
+async function postFaceSnap(config, camera, snap, found) {
+  if (config.dryRun) {
+    log({ camera: camera.name, event: "dry_run_face_snap", face_px: found.face_px, distance: found.distance });
+    return;
+  }
+  const response = await fetch(`${config.endpoint.replace(/\/$/, "")}/api/public/face-snap`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ingest-secret": config.secret },
+    body: JSON.stringify({
+      cameraId: camera.id,
+      seenAt: new Date().toISOString(),
+      facePx: found.face_px,
+      nearest: found.name,
+      distance: found.distance,
+      snapshot: `data:image/jpeg;base64,${Buffer.from(snap).toString("base64")}`,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const result = await readJson(response);
+  if (!response.ok) throw new Error(result.error ?? `Face snap returned ${response.status}`);
+  log({ camera: camera.name, event: "face_snap_saved", face_px: found.face_px, nearest: found.name, distance: found.distance });
+}
+
 /** Part of the picture the arrivals log looks at, [x, y, width, height] as fractions, or null. */
 export function faceLogRegion(camera) {
   return motionRegion({ motion_region: camera.face_log_region });
@@ -448,6 +474,9 @@ function startFaceLog(camera, config, workers) {
   let stopped = false;
   let warned = false;
   let lastUnmatchedLog = 0;
+  let lastSnapAt = 0;
+  // face_snap_sec: 0 switches the snaps off; default one every 20 seconds at most.
+  const snapEveryMs = Math.max(0, Number(camera.face_snap_sec ?? 20)) * 1000;
   async function flush() {
     if (sending) return;
     sending = true;
@@ -512,6 +541,13 @@ function startFaceLog(camera, config, workers) {
           if (found.seen && !found.people.length && Date.now() - lastUnmatchedLog > 10000) {
             lastUnmatchedLog = Date.now();
             log({ camera: camera.name, event: "face_not_matched", seen: found.seen, nearest: found.closest?.name, distance: found.closest?.distance, face_px: found.closest?.face_px, why: found.closest?.reason });
+          }
+          const unmatched = found.closest;
+          if (snapEveryMs && !found.people.length && unmatched?.box && (unmatched.reason === "too_far" || unmatched.reason === "ambiguous") && Date.now() - lastSnapAt > snapEveryMs) {
+            lastSnapAt = Date.now();
+            faceModule.cropFace(set.engine, jpeg, unmatched.box)
+              .then((snap) => postFaceSnap(config, camera, snap, unmatched))
+              .catch((error) => log({ camera: camera.name, event: "face_snap_error", message: error instanceof Error ? error.message : String(error) }));
           }
           if (found.people.length) {
             const fresh = found.people.filter((p) => !tracker.open.has(p.name));

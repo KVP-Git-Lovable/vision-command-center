@@ -127,6 +127,7 @@ function startWorker(baseDir) {
       if (!job) return;
       pending.delete(message.id);
       if (message.error) job.reject(new Error(message.error));
+      else if (message.crop) job.resolve(Buffer.from(message.crop.buffer, message.crop.byteOffset, message.crop.byteLength));
       else {
         const faces = message.faces;
         faces.width = message.width;
@@ -153,7 +154,53 @@ function startWorker(baseDir) {
       worker.postMessage({ id, jpeg: copy, minConfidence }, [copy.buffer]);
     });
   };
+  handle.crop = (jpegBytes, box) => {
+    if (handle.dead) return Promise.reject(new Error("Face worker stopped"));
+    const id = nextId++;
+    const copy = new Uint8Array(jpegBytes);
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, op: "crop", jpeg: copy, box }, [copy.buffer]);
+    });
+  };
   return handle;
+}
+
+/** Size of the saved snap of a face (the face fills about half of it). */
+export const FACE_SNAP_PX = 320;
+
+/** A JPEG of the face at box with room around it, scaled to FACE_SNAP_PX square. */
+export function cropFaceHere(engine, jpegBytes, box) {
+  const { jpeg } = engine;
+  const image = jpeg.decode(jpegBytes, { useTArray: true, formatAsRGBA: false, maxMemoryUsageInMB: 1024 });
+  const side = Math.max(box.w, box.h) * 2.2;
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const x0 = cx - side / 2, y0 = cy - side / 2, step = side / FACE_SNAP_PX;
+  const out = Buffer.alloc(FACE_SNAP_PX * FACE_SNAP_PX * 4);
+  for (let v = 0; v < FACE_SNAP_PX; v += 1) {
+    for (let u = 0; u < FACE_SNAP_PX; u += 1) {
+      const x = x0 + (u + 0.5) * step - 0.5, y = y0 + (v + 0.5) * step - 0.5;
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+      for (let c = 0; c < 3; c += 1) {
+        const at = (xx, yy) => {
+          const px = Math.min(image.width - 1, Math.max(0, xx)), py = Math.min(image.height - 1, Math.max(0, yy));
+          return image.data[(py * image.width + px) * 3 + c];
+        };
+        out[(v * FACE_SNAP_PX + u) * 4 + c] = Math.round(at(xi, yi) * (1 - fx) * (1 - fy) + at(xi + 1, yi) * fx * (1 - fy) + at(xi, yi + 1) * (1 - fx) * fy + at(xi + 1, yi + 1) * fx * fy);
+      }
+      out[(v * FACE_SNAP_PX + u) * 4 + 3] = 255;
+    }
+  }
+  return jpeg.encode({ data: out, width: FACE_SNAP_PX, height: FACE_SNAP_PX }, 90).data;
+}
+
+/** cropFaceHere, run in the face worker when there is one. */
+export async function cropFace(engine, jpegBytes, box) {
+  if (engine?.worker) {
+    if (!workerHandle || workerHandle.dead) await loadFaceEngine(engine.baseDir);
+    return workerHandle.crop(jpegBytes, box);
+  }
+  return Buffer.from(cropFaceHere(engine, jpegBytes, box));
 }
 
 /**
@@ -462,7 +509,7 @@ export async function recogniseFaces(engine, jpegBytes, people, limits = {}) {
             ? "ambiguous"
             : null;
     if (nearest && (!closest || nearest.distance < closest.distance)) {
-      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width), reason };
+      closest = { name: nearest.name, distance: Math.round(nearest.distance * 1000) / 1000, face_px: Math.round(face.width), reason, box: face.box };
     }
     // A small face, or one about as close to two people, is not trusted.
     if (reason) continue;
@@ -576,8 +623,13 @@ if (!isMainThread && workerData?.faceWorker) {
       // One picture at a time: requests from several cameras queue here.
       let queue = Promise.resolve();
       parentPort.on("message", (message) => { queue = queue.then(() => handle(message)); });
-      async function handle({ id, jpeg, minConfidence }) {
+      async function handle({ id, op, jpeg, minConfidence, box }) {
         try {
+          if (op === "crop") {
+            const crop = new Uint8Array(cropFaceHere(engine, Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength), box));
+            parentPort.postMessage({ id, crop }, [crop.buffer]);
+            return;
+          }
           const faces = await describeFacesHere(engine, Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength), minConfidence);
           parentPort.postMessage({
             id,
