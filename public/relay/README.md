@@ -55,11 +55,19 @@ Avoiding false matches: small, far-away faces of other people can look close to 
 Teaching from real walk-ins: when a face big enough to recognise matches nobody, the relay sends a small snap of it to the app (at most one every 10 seconds, `face_snap_sec`; 0 switches it off; `face_snap_saved` in the window). They show up within seconds in the camera's **Known people** section: under **From camera** (tap the face, save it under the typed name) and under **Faces not recognised**. Tap **This is Ansel** on a clear picture of Ansel and it becomes one of his photos, taken from this camera's own angle, which matches far better than a photo taken face on; **Remove** throws a snap away. Three to five snaps per person, from different walk-ins, work best. The app keeps the newest 40 snaps.
 
 ## Container
-Keep `Dockerfile` and `vision-relay.mjs` together, then run:
+Keep `Dockerfile`, `vision-relay.mjs`, `face-check.mjs` and `package.json` together, then run:
 
 ```sh
-docker build -t quickapp-vision-relay -f Dockerfile .
-docker run --rm --network host -v "$PWD/vision-relay.json:/config/vision-relay.json:ro" quickapp-vision-relay
+docker build -t quickapp-vision-relay .
+docker run -d --name vision-relay --restart unless-stopped --cpus 3 --memory 3g \
+  --network host -v "$PWD/vision-relay.json:/config/vision-relay.json:ro" quickapp-vision-relay
 ```
+
+### Next to MediaMTX on the VPS (no computer at the site)
+When the VPS reads the cameras itself (through a VPN to the site), run the relay in the MediaMTX container's network so it reads `rtsp://127.0.0.1:8554/...` there and each camera crosses the internet only once:
+
+1. Set the Secrets `MEDIAMTX_RELAY_USER` and `MEDIAMTX_RELAY_PASS` (password 16 or more characters) in the app and publish it. This login can only read streams, never publish.
+2. In the settings file, set each camera's `source` to `rtsp://RELAY_USER:RELAY_PASS@127.0.0.1:8554/<path>`, for example `.../cam1hd` for the server room face check.
+3. Run it with `--network container:cctv-mediamtx` instead of `--network host`. `--cpus 3` keeps face matching from slowing down anything else on the server.
 
 Rotate or revoke the site key from Sites & Cameras. Rotation invalidates the old key immediately; download the replacement settings after rotating.
