@@ -12,7 +12,7 @@ import type { Workspace } from "@/lib/vision/data";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { viewAllowedFaces } from "@/lib/vision/faces.functions";
-import { FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
+import { FACE_LOG_PRIMITIVE, FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
 
 /** For face-check incidents: the photo(s) of the people allowed at this camera. */
 function AllowedFacesReference({ cameraId }: { cameraId: string }) {
@@ -52,6 +52,41 @@ function AllowedFacesReference({ cameraId }: { cameraId: string }) {
     </div>
   );
 }
+
+/** For arrived/left incidents: the saved photos of the person who was matched. */
+function MatchedPersonReference({ cameraId, person }: { cameraId: string; person: string | null }) {
+  const view = useServerFn(viewAllowedFaces);
+  const faces = useQuery({
+    queryKey: ["allowed-faces-view", cameraId],
+    queryFn: () => view({ data: { cameraId } }),
+  });
+  const list = (faces.data ?? []).filter((f) => f.url && f.name === person);
+  return (
+    <div>
+      {list.length ? (
+        <div className={list.length > 1 ? "grid grid-cols-2 gap-1" : ""}>
+          {list.slice(0, 4).map((f) => (
+            <img
+              key={f.file}
+              src={f.url!}
+              alt={f.name}
+              className="aspect-video w-full rounded object-cover"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex aspect-video items-center justify-center rounded bg-muted text-xs text-muted-foreground">
+          {faces.isLoading ? "Loading…" : "No saved photo of this person"}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Saved photo{list.length === 1 ? "" : "s"} of {person ?? "the matched person"}: compare the
+        face with the snapshot
+      </p>
+    </div>
+  );
+}
+
 export type Incident = Workspace["incidents"][number];
 export function IncidentDrawer({
   incident,
@@ -139,6 +174,11 @@ export function IncidentDrawer({
                   </div>
                   {detection?.primitive === FACE_RULE_PRIMITIVE && camera ? (
                     <AllowedFacesReference cameraId={camera.id} />
+                  ) : detection?.primitive === FACE_LOG_PRIMITIVE && camera ? (
+                    <MatchedPersonReference
+                      cameraId={camera.id}
+                      person={facePerson(incident.raw_json)}
+                    />
                   ) : (
                     <div>
                       <CameraImage path={camera?.baseline_path ?? null} bucket="baselines" />
@@ -264,4 +304,11 @@ export async function quickReview(
     toast.success(`Incident ${action}`);
     await invalidate();
   }
+}
+
+/** The person an arrived/left incident was matched to, from its raw_json.face_log. */
+function facePerson(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const log = (raw as { face_log?: { person?: unknown } }).face_log;
+  return typeof log?.person === "string" ? log.person : null;
 }
