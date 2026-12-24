@@ -475,8 +475,9 @@ function startFaceLog(camera, config, workers) {
   let warned = false;
   let lastUnmatchedLog = 0;
   let lastSnapAt = 0;
-  // face_snap_sec: 0 switches the snaps off; default one every 10 seconds at most.
-  const snapEveryMs = Math.max(0, Number(camera.face_snap_sec ?? 10)) * 1000;
+  // face_snap_sec: send a picture of unrecognised faces at most this often.
+  // Off unless set (the app no longer keeps them).
+  const snapEveryMs = Math.max(0, Number(camera.face_snap_sec ?? 0)) * 1000;
   async function flush() {
     if (sending) return;
     sending = true;
