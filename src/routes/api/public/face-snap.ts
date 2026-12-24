@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authenticateRelay } from "@/lib/vision/relay-auth.server";
 import {
   FACE_LOG_PRIMITIVE,
+  FACE_SNAP_KEEP_MS,
   MAX_FACE_SNAPS,
   faceSnapFileName,
   faceSnapFromFileName,
@@ -23,7 +24,8 @@ const payloadSchema = z.object({
 
 /**
  * A face the relay saw at a camera with an "Arrivals and exits" rule but could
- * not recognise. Kept (newest MAX_FACE_SNAPS) so someone can say who it was.
+ * not recognise. Kept for two hours (newest MAX_FACE_SNAPS) for the Known
+ * people "From camera" panel, so a person can be added right after walking in.
  */
 export const Route = createFileRoute("/api/public/face-snap")({
   server: {
@@ -74,14 +76,18 @@ export const Route = createFileRoute("/api/public/face-snap")({
           .from("baselines")
           .upload(`${folder}/${name}`, bytes, { contentType: "image/jpeg", upsert: true });
         if (error) return Response.json({ error: error.message }, { status: 500 });
-        // Keep only the newest snaps.
+        // Keep only the newest snaps, and none older than FACE_SNAP_KEEP_MS.
         const { data: files } = await supabaseAdmin.storage
           .from("baselines")
           .list(folder, { limit: 200 });
+        const oldest = Date.now() - FACE_SNAP_KEEP_MS;
         const old = (files ?? [])
           .filter((f) => faceSnapFromFileName(f.name))
           .sort((a, b) => b.name.localeCompare(a.name))
-          .slice(MAX_FACE_SNAPS)
+          .filter(
+            (f, i) =>
+              i >= MAX_FACE_SNAPS || Date.parse(faceSnapFromFileName(f.name)!.seenAt) < oldest,
+          )
           .map((f) => `${folder}/${f.name}`);
         if (old.length) await supabaseAdmin.storage.from("baselines").remove(old);
         return Response.json({ ok: true });

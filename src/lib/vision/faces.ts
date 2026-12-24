@@ -16,6 +16,8 @@ export function facesFolder(camera: { organization_id: string; site_id: string; 
  * camera's own angle. Named <epoch ms>__<face px>.jpg; only the newest are kept.
  */
 export const MAX_FACE_SNAPS = 40;
+/** Snaps older than this are hidden and deleted: they only help right after a walk-in. */
+export const FACE_SNAP_KEEP_MS = 2 * 60 * 60 * 1000;
 
 export function faceSnapsFolder(camera: { organization_id: string; site_id: string; id: string }) {
   return `${camera.organization_id}/${camera.site_id}/${camera.id}/face-snaps`;

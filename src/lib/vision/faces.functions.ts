@@ -7,6 +7,7 @@ import {
   MAX_ALLOWED_FACES,
   faceFileName,
   faceFromFileName,
+  FACE_SNAP_KEEP_MS,
   faceSnapFromFileName,
   faceSnapsFolder,
   facesFolder,
@@ -167,7 +168,7 @@ async function listSnaps(camera: { organization_id: string; site_id: string; id:
   if (error) throw new Error(error.message);
   const named = (files ?? [])
     .map((file) => ({ file: file.name, snap: faceSnapFromFileName(file.name) }))
-    .filter((f) => f.snap)
+    .filter((f) => f.snap && Date.parse(f.snap.seenAt) >= Date.now() - FACE_SNAP_KEEP_MS)
     .sort((a, b) => b.file.localeCompare(a.file));
   if (!named.length) return [];
   const { data: signed } = await supabaseAdmin.storage.from("baselines").createSignedUrls(
