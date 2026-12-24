@@ -7,15 +7,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PageHeading, age } from "@/components/vision/shared";
+import { usersQuery } from "@/components/vision/page-queries";
 import { useVisionAuth } from "@/components/vision/auth";
 import { ROLES, type Role } from "@/lib/vision/roles";
-import {
-  addUser,
-  listUsers,
-  removeUser,
-  setUserPassword,
-  updateUser,
-} from "@/lib/vision/users.functions";
+import { addUser, removeUser, setUserPassword, updateUser } from "@/lib/vision/users.functions";
 
 export const Route = createFileRoute("/users")({
   head: () => ({
@@ -33,13 +28,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 function UsersPage() {
   const auth = useVisionAuth(),
     qc = useQueryClient(),
-    listFn = useServerFn(listUsers),
     updateFn = useServerFn(updateUser),
     removeFn = useServerFn(removeUser),
     passwordFn = useServerFn(setUserPassword),
     query = useQuery({
-      queryKey: ["vision-users", auth.org],
-      queryFn: () => listFn(),
+      ...usersQuery(auth.org),
       enabled: auth.role === "admin",
     }),
     [adding, setAdding] = useState(false),

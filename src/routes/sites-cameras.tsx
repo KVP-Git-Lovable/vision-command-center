@@ -19,13 +19,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { PageHeading, CameraImage, useWorkspace, age } from "@/components/vision/shared";
+import { relaysQuery as siteRelaysQuery } from "@/components/vision/page-queries";
 import { useVisionAuth } from "@/components/vision/auth";
 import { AllowedFaces } from "@/components/vision/allowed-faces";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import type { Workspace } from "@/lib/vision/data";
 import {
-  listSiteRelays,
   provisionSiteRelay,
   revokeSiteRelay,
 } from "@/lib/vision/relay.functions";
@@ -104,12 +104,10 @@ function Sites() {
   const [site, setSite] = useState<Workspace["sites"][number] | null>(null);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [provisioning, setProvisioning] = useState("");
-  const listRelays = useServerFn(listSiteRelays);
   const provision = useServerFn(provisionSiteRelay);
   const revoke = useServerFn(revokeSiteRelay);
   const relaysQuery = useQuery({
-    queryKey: ["vision-relays", auth.org],
-    queryFn: () => listRelays({ data: { organizationId: auth.org } }),
+    ...siteRelaysQuery(auth.org),
     enabled: auth.role === "admin",
     refetchInterval: 30000,
   });

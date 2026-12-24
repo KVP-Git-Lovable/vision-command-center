@@ -21,7 +21,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LivePlayer } from "@/components/vision/live-player";
-import { getLiveStreams, getPublicLiveStreams } from "@/lib/vision/stream";
+import { liveStreamsQuery, publicLiveStreamsQuery } from "@/components/vision/page-queries";
 import { toast } from "sonner";
 import { canReview } from "@/lib/vision/roles";
 export const Route = createFileRoute("/video-wall")({
@@ -43,24 +43,15 @@ export const Route = createFileRoute("/video-wall")({
 function VideoWall() {
   const { data } = useWorkspace(),
     auth = useVisionAuth(),
-    liveStreamsFn = useServerFn(getLiveStreams),
-    { data: liveStreams } = useQuery({
-      queryKey: ["vision-live-streams", auth.org],
-      queryFn: () => liveStreamsFn(),
+    { data: liveStreams, isLoading: liveLoading } = useQuery({
+      ...liveStreamsQuery(auth.org),
       enabled: !!auth.user && !!auth.org,
-      staleTime: 60_000,
-      retry: false,
     }),
     live = new Set(liveStreams?.cameraIds ?? []),
-    publicLiveFn = useServerFn(getPublicLiveStreams),
-    { data: publicLive } = useQuery({
-      queryKey: ["vision-public-live-streams"],
-      queryFn: () => publicLiveFn(),
-      staleTime: 60_000,
-      retry: false,
-    }),
+    { data: publicLive } = useQuery(publicLiveStreamsQuery()),
     // Cameras open to everyone (LIVE_STREAMS_PUBLIC), minus any already live in the grid below.
-    openCameras = (publicLive?.cameras ?? []).filter((c) => !live.has(c.id)),
+    // Wait for the signed-in list first, so a camera never connects twice.
+    openCameras = liveLoading ? [] : (publicLive?.cameras ?? []).filter((c) => !live.has(c.id)),
     liveCount = live.size + openCameras.length,
     [grid, setGrid] = useState(2),
     [cameraId, setCameraId] = useState(""),
@@ -107,11 +98,7 @@ function VideoWall() {
           {openCameras.map((c) => (
             <article key={c.id} className="panel overflow-hidden">
               <div className="relative">
-                <LivePlayer
-                  cameraId={c.id}
-                  publicAccess
-                  fallback={<CameraImage path={null} />}
-                />
+                <LivePlayer cameraId={c.id} publicAccess fallback={<CameraImage path={null} />} />
                 <div className="camera-overlay" />
                 <div className="absolute left-4 right-4 top-4 flex justify-between">
                   <span className="rounded bg-overlay px-2 py-1 text-[10px] text-chrome-foreground">
