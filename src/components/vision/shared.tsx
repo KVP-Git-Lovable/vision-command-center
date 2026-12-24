@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readWorkspace } from "@/lib/vision/data";
+import { cachedSnapshotUrl, forgetSnapshotUrl, snapshotUrl } from "@/lib/vision/snapshot-urls";
 import { useVisionAuth } from "./auth";
 import { Camera } from "lucide-react";
 export function useWorkspace() {
@@ -25,28 +26,49 @@ export function CameraImage({
   bucket?: string;
   className?: string;
 }) {
-  const [url, setUrl] = useState("");
+  const key = path ? `${bucket}/${path}` : "";
+  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
+  // The picture whose link was already renewed after failing to load, so it is tried only once.
+  const renewed = useRef("");
   useEffect(() => {
+    if (!path) return;
+    // Hold on to a remembered link: it may drop out of the cache while the picture is on screen.
+    const cached = cachedSnapshotUrl(bucket, path);
+    if (cached) {
+      setLoaded({ key, url: cached });
+      return;
+    }
     let mounted = true;
-    if (path)
-      void supabase.storage
-        .from(bucket)
-        .createSignedUrl(path, 1800)
-        .then(({ data }) => {
-          if (mounted) setUrl(data?.signedUrl ?? "");
-        });
-    else setUrl("");
+    void snapshotUrl(bucket, path).then((url) => {
+      if (mounted) setLoaded({ key, url });
+    });
     return () => {
       mounted = false;
     };
-  }, [path, bucket]);
-  return url ? (
-    <img
-      className={className}
-      src={url}
-      alt="Camera snapshot"
-    />
-  ) : (
+  }, [path, bucket, key]);
+  // Keep the link already on screen; otherwise use a remembered one so the picture shows at once.
+  const current = loaded?.key === key ? loaded : null;
+  const url = path ? current?.url || cachedSnapshotUrl(bucket, path) : "";
+  if (url)
+    return (
+      <img
+        className={className}
+        src={url}
+        alt="Camera snapshot"
+        loading="lazy"
+        decoding="async"
+        onError={() => {
+          if (!path || renewed.current === key) return;
+          renewed.current = key;
+          forgetSnapshotUrl(bucket, path);
+          void snapshotUrl(bucket, path).then((next) =>
+            setLoaded((prev) => (prev && prev.key !== key ? prev : { key, url: next })),
+          );
+        }}
+      />
+    );
+  if (path && !current) return <div className={`${className} bg-muted`} />;
+  return (
     <div className={`${className} flex items-center justify-center bg-muted text-muted-foreground`}>
       <Camera className="size-8" />
       <span className="ml-3 text-xs">No frame yet</span>
