@@ -102,34 +102,74 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}><Upload /> Upload</Button>
         </div>
         <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => void fromFile(e.target.files?.[0])} />
-        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onClose={() => setMode(null)} />}
+        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={(photo) => void save(photo)} onClose={() => setMode(null)} />}
         {mode === "webcam" && <Webcam busy={busy} onUse={(photo) => void save(photo)} onClose={() => setMode(null)} />}
       </div>
     </div>
   );
 }
 
-/** The CCTV camera's latest picture, refreshed every few seconds. */
-function CameraPicture({ cameraId, busy, onUse, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onClose: () => void }) {
+/**
+ * The CCTV camera's latest picture. Checks every few seconds for a newer one
+ * and shows it; "Use this picture" saves exactly the picture on screen.
+ */
+function CameraPicture({ cameraId, busy, onUse, onClose }: { cameraId: string; busy: boolean; onUse: (photo?: string) => void; onClose: () => void }) {
   const latest = useServerFn(latestCameraPicture);
   const picture = useQuery({
     queryKey: ["latest-camera-picture", cameraId],
     queryFn: () => latest({ data: { cameraId } }),
     refetchInterval: 5000,
   });
+  const [shown, setShown] = useState<{ src: string; at: string | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const url = picture.data?.url ?? null;
+  const at = picture.data?.at ?? null;
+  useEffect(() => {
+    if (picture.dataUpdatedAt) setCheckedAt(new Date(picture.dataUpdatedAt));
+  }, [picture.dataUpdatedAt]);
+  // Download each new picture once (never a cached copy) and keep it as data,
+  // so the picture saved is the one on screen.
+  useEffect(() => {
+    if (!url || (shown && shown.at === at)) return;
+    let cancelled = false;
+    setLoading(true);
+    fetch(url, { cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.blob();
+      })
+      .then((blob) => new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      }))
+      .then((src) => { if (!cancelled) setShown({ src, at }); })
+      .catch(() => { if (!cancelled) setShown({ src: url, at }); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, at]);
+  const refreshing = picture.isFetching || loading;
+  const savable = shown?.src.startsWith("data:image/jpeg;base64,") && shown.src.length < 4_000_000;
   return (
     <div className="rounded border p-2">
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-        <span>Ask the person to stand facing the camera (movement at the door sends a fresh picture).{picture.data?.at ? ` Picture from ${new Date(picture.data.at).toLocaleTimeString()}.` : ""}</span>
+        <span>
+          Ask the person to stand facing the camera. The camera sends a new picture about every 30 seconds; it appears here by itself.
+          {shown?.at ? ` Picture from ${new Date(shown.at).toLocaleTimeString()}.` : ""}
+          {checkedAt ? ` Checked ${checkedAt.toLocaleTimeString()}.` : ""}
+        </span>
         <span className="flex shrink-0">
-          <Button type="button" size="icon" variant="ghost" title="Refresh" onClick={() => void picture.refetch()}><RefreshCw /></Button>
+          <Button type="button" size="icon" variant="ghost" title="Check for a newer picture" disabled={refreshing} onClick={() => void picture.refetch()}><RefreshCw className={refreshing ? "animate-spin" : ""} /></Button>
           <Button type="button" size="icon" variant="ghost" title="Close" onClick={onClose}><X /></Button>
         </span>
       </div>
-      {picture.data?.url
-        ? <img src={picture.data.url} alt="Latest camera picture" className="mt-2 w-full rounded" />
-        : <p className="mt-2 text-[10px] text-muted-foreground">{picture.isLoading ? "Loading…" : "This camera has not sent a picture yet. Check that the Vision Relay is running."}</p>}
-      <Button type="button" size="sm" className="mt-2 w-full" disabled={busy || !picture.data?.url} onClick={onUse}>{busy ? "Adding…" : "Use this picture"}</Button>
+      {shown
+        ? <img src={shown.src} alt="Latest camera picture" className="mt-2 w-full rounded" />
+        : <p className="mt-2 text-[10px] text-muted-foreground">{picture.isLoading || loading ? "Loading…" : "This camera has not sent a picture yet. Check that the Vision Relay is running."}</p>}
+      <Button type="button" size="sm" className="mt-2 w-full" disabled={busy || !shown} onClick={() => onUse(savable ? shown!.src : undefined)}>{busy ? "Adding…" : "Use this picture"}</Button>
     </div>
   );
 }

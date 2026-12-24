@@ -134,7 +134,11 @@ export const latestCameraPicture = createServerFn({ method: "GET" })
     const { data: signed } = await supabaseAdmin.storage
       .from("incident-snapshots")
       .createSignedUrl(camera.last_snapshot_path, 300);
-    return { url: signed?.signedUrl ?? null, at: camera.last_frame_at };
+    // The file keeps the same name, so add the picture time to skip cached copies.
+    const url = signed?.signedUrl
+      ? `${signed.signedUrl}&v=${encodeURIComponent(camera.last_frame_at ?? "")}`
+      : null;
+    return { url, at: camera.last_frame_at };
   });
 
 /** Allowed-people photos for an incident's reference panel; any member who can see the camera. */
