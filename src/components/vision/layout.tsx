@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import {
   Bell,
   Camera,
@@ -27,9 +27,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { SettingsPanel } from "./settings";
+/** Pages behind the top menu; their code is fetched in the background once the app is open. */
+const MENU_PAGES = [
+  "/",
+  "/incidents",
+  "/video-wall",
+  "/detection-studio",
+  "/sites-cameras",
+] as const;
 type InstallEvent = Event & { prompt: () => Promise<void> };
 export function VisionLayout({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
+  const location = useLocation(),
+    router = useRouter();
   const [dark, setDark] = useState(true),
     [online, setOnline] = useState(true),
     [notifications, setNotifications] = useState(false),
@@ -106,6 +115,16 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
       void supabase.removeChannel(channel);
     };
   }, [auth.org, auth.user, qc]);
+  // Once the first page has its data, fetch the code of the other pages so a click never waits.
+  const ready = !!data;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      for (const to of auth.role === "admin" ? [...MENU_PAGES, "/users" as const] : MENU_PAGES)
+        void router.preloadRoute({ to }).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [ready, auth.role, router]);
   const pending = data?.incidents.filter((i) => i.status === "unreviewed") ?? [];
   useEffect(() => {
     if (!auth.user || !auth.org) return;

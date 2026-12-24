@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Role } from "@/lib/vision/roles";
+import { clearSnapshotUrls } from "@/lib/vision/snapshot-urls";
 
 const AuthContext = createContext<{
   user: User | null;
@@ -43,9 +44,16 @@ export function VisionAuthProvider({ children }: { children: ReactNode }) {
     [name, setName] = useState(""),
     [loading, setLoading] = useState(true);
   const qc = useQueryClient();
+  const userId = useRef("");
   async function refresh() {
     const { data } = await supabase.auth.getUser();
-    setUser(data.user);
+    userId.current = data.user?.id ?? "";
+    // Keep the same object for the same person, so the live updates channel isn't rebuilt.
+    setUser((prev) =>
+      prev && prev.id === data.user?.id && prev.updated_at === data.user.updated_at
+        ? prev
+        : data.user,
+    );
     if (data.user) {
       const [roles, profile] = await Promise.all([
         supabase
@@ -70,12 +78,17 @@ export function VisionAuthProvider({ children }: { children: ReactNode }) {
   }
   useEffect(() => {
     void refresh();
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // Supabase repeats SIGNED_IN each time the browser tab is shown again. That is not a new
+      // sign-in, so the data already on screen stays valid.
+      const samePerson = event === "SIGNED_IN" && session?.user.id === userId.current;
       if (["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event))
         setTimeout(() => {
           void refresh();
-          if (event === "SIGNED_OUT") qc.clear();
-          else void qc.invalidateQueries({ queryKey: ["vision"] });
+          if (event === "SIGNED_OUT") {
+            qc.clear();
+            clearSnapshotUrls();
+          } else if (!samePerson) void qc.invalidateQueries({ queryKey: ["vision"] });
         }, 0);
     });
     return () => data.subscription.unsubscribe();
