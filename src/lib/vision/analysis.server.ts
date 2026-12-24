@@ -33,7 +33,7 @@ async function saveLatestFrame(
   const path = `${camera.organization_id}/${camera.site_id}/${camera.id}/latest.jpg`;
   const { error } = await admin.storage
     .from("incident-snapshots")
-    .upload(path, bytes, { contentType: "image/jpeg", upsert: true });
+    .upload(path, bytes, { contentType: "image/jpeg", upsert: true, cacheControl: "0" });
   if (error) throw new Error(error.message);
   await admin
     .from("cameras")
