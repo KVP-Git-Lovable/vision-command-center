@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Wallet } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { type Workspace } from "@/lib/vision/data";
 import { useVisionAuth } from "./auth";
+import { usageQuery } from "./page-queries";
 
 function localDay(timezone: string) {
   return new Date().toLocaleDateString("en-CA", { timeZone: timezone });
@@ -31,23 +31,9 @@ export function CostPanel({ data }: { data: Workspace }) {
   const auth = useVisionAuth();
   const enabled = Boolean(auth.user) && !!auth.org;
   const usage = useQuery({
-    queryKey: ["vision-usage", auth.org],
+    ...usageQuery(auth.org),
     enabled,
     refetchInterval: 30_000,
-    queryFn: async () => {
-      const [org, rows] = await Promise.all([
-        supabase.from("organizations").select("daily_ai_budget").eq("id", auth.org).single(),
-        supabase
-          .from("camera_daily_usage")
-          .select("*")
-          .eq("organization_id", auth.org)
-          .order("usage_day", { ascending: false })
-          .limit(200),
-      ]);
-      if (org.error) throw new Error(org.error.message);
-      if (rows.error) throw new Error(rows.error.message);
-      return { budget: Number(org.data.daily_ai_budget), rows: rows.data };
-    },
   });
   if (!enabled) return null;
   if (usage.isLoading)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { RefreshCw } from "lucide-react";
 import { getPublicStreamToken, getStreamToken } from "@/lib/vision/stream";
+import { closeConnection, parkConnection, takeParked } from "@/lib/vision/parked-streams";
 import { fetchIceServers } from "@/lib/vision/ice-servers";
 
 type State = "connecting" | "live" | "error";
@@ -39,6 +40,7 @@ export function LivePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    const parkKey = `${publicAccess ? "public" : "user"}:${cameraId}`;
     const videoEl = video.current;
     let pc: RTCPeerConnection | null = null;
     let sessionUrl: string | null = null;
@@ -106,7 +108,31 @@ export function LivePlayer({
       }
     }
 
+    // Coming back to a tile whose connection was kept open: show it straight away.
+    function resume() {
+      const held = takeParked(parkKey);
+      if (!held || !videoEl) return false;
+      pc = held.pc;
+      sessionUrl = held.sessionUrl;
+      sessionToken = held.token;
+      pc.onconnectionstatechange = () => {
+        if (!pc || cancelled) return;
+        window.clearTimeout(failTimer);
+        // The old pass may have run out, so a lost connection starts over with a new one.
+        if (pc.connectionState === "failed") setAttempt((n) => n + 1);
+        if (pc.connectionState === "disconnected")
+          failTimer = window.setTimeout(() => setAttempt((n) => n + 1), 5000);
+      };
+      videoEl.srcObject = held.stream;
+      void videoEl.play().catch(() => undefined);
+      setMessage("");
+      setVia("WebRTC");
+      setState("live");
+      return true;
+    }
+
     async function start() {
+      if (resume()) return;
       setState("connecting");
       setMessage("");
       setVia(null);
@@ -182,12 +208,11 @@ export function LivePlayer({
       window.clearTimeout(failTimer);
       window.clearInterval(refreshTimer);
       hls?.destroy();
-      pc?.close();
-      if (sessionUrl)
-        void fetch(sessionUrl, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        }).catch(() => undefined);
+      const stream = videoEl?.srcObject;
+      // A working connection is kept for a minute in case the viewer comes straight back.
+      if (!hls && pc?.connectionState === "connected" && stream instanceof MediaStream)
+        parkConnection(parkKey, { pc, stream, sessionUrl, token: sessionToken });
+      else closeConnection({ pc, sessionUrl, token: sessionToken });
       if (videoEl) {
         videoEl.pause();
         videoEl.srcObject = null;

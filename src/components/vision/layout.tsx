@@ -115,16 +115,19 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
       void supabase.removeChannel(channel);
     };
   }, [auth.org, auth.user, qc]);
-  // Once the first page has its data, fetch the code of the other pages so a click never waits.
+  // Once the first page has its data, fetch the code and data of the other pages so a click never waits.
   const ready = !!data;
   useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(() => {
       for (const to of auth.role === "admin" ? [...MENU_PAGES, "/users" as const] : MENU_PAGES)
         void router.preloadRoute({ to }).catch(() => undefined);
+      void import("./page-queries")
+        .then((m) => m.prefetchPages(qc, auth.org, auth.role === "admin"))
+        .catch(() => undefined);
     }, 500);
     return () => clearTimeout(timer);
-  }, [ready, auth.role, router]);
+  }, [ready, auth.org, auth.role, router, qc]);
   const pending = data?.incidents.filter((i) => i.status === "unreviewed") ?? [];
   useEffect(() => {
     if (!auth.user || !auth.org) return;

@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Role } from "@/lib/vision/roles";
 import { clearSnapshotUrls } from "@/lib/vision/snapshot-urls";
+import { closeAllParked } from "@/lib/vision/parked-streams";
 
 const AuthContext = createContext<{
   user: User | null;
@@ -88,6 +89,7 @@ export function VisionAuthProvider({ children }: { children: ReactNode }) {
           if (event === "SIGNED_OUT") {
             qc.clear();
             clearSnapshotUrls();
+            closeAllParked();
           } else if (!samePerson) void qc.invalidateQueries({ queryKey: ["vision"] });
         }, 0);
     });
