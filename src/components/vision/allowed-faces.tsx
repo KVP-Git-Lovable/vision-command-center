@@ -6,12 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   addAllowedFace,
-  dismissFaceSnap,
   latestCameraPicture,
   listAllowedFaces,
-  listFaceSnaps,
   removeAllowedFace,
-  teachFaceSnap,
 } from "@/lib/vision/faces.functions";
 
 /** Reads a picture file and returns a JPEG data URL no wider or taller than 1024 px. */
@@ -69,28 +66,6 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
     }
   }
 
-  const teach = useServerFn(teachFaceSnap);
-  /** Saves a snap of someone the relay saw at this camera under the typed name. */
-  async function saveSnap(file: string) {
-    if (name.trim().length < 2) {
-      toast.error("Type the person's name first");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await teach({ data: { cameraId, file, name: name.trim() } });
-      qc.setQueryData(key, result.faces);
-      qc.setQueryData(["face-snaps", cameraId], result.snaps);
-      setName("");
-      setMode(null);
-      toast.success("Photo added. The relay picks it up within a minute.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Photo could not be added");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function fromFile(file: File | undefined) {
     if (!file) return;
     await save(await photoAsJpeg(file));
@@ -119,7 +94,6 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
         ))}
         {faces.data?.length === 0 && <p className="text-[10px] text-muted-foreground">No photos yet.</p>}
       </div>
-      <UnrecognisedFaces cameraId={cameraId} names={[...new Set((faces.data ?? []).map((f) => f.name))]} />
       <div className="mt-3 grid gap-2">
         <input placeholder="Person's name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
         <div className="grid grid-cols-3 gap-2">
@@ -128,7 +102,7 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}><Upload /> Upload</Button>
         </div>
         <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => void fromFile(e.target.files?.[0])} />
-        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onUseSnap={(file) => void saveSnap(file)} onClose={() => setMode(null)} />}
+        {mode === "camera" && <CameraPicture cameraId={cameraId} busy={busy} onUse={() => void save()} onClose={() => setMode(null)} />}
         {mode === "webcam" && <Webcam busy={busy} onUse={(photo) => void save(photo)} onClose={() => setMode(null)} />}
       </div>
     </div>
@@ -136,39 +110,15 @@ export function AllowedFaces({ cameraId }: { cameraId: string }) {
 }
 
 /** The CCTV camera's latest picture, refreshed every few seconds. */
-function CameraPicture({ cameraId, busy, onUse, onUseSnap, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onUseSnap: (file: string) => void; onClose: () => void }) {
+function CameraPicture({ cameraId, busy, onUse, onClose }: { cameraId: string; busy: boolean; onUse: () => void; onClose: () => void }) {
   const latest = useServerFn(latestCameraPicture);
-  const listSnaps = useServerFn(listFaceSnaps);
   const picture = useQuery({
     queryKey: ["latest-camera-picture", cameraId],
     queryFn: () => latest({ data: { cameraId } }),
     refetchInterval: 5000,
   });
-  // Faces the relay saw walking past, newest first: no waiting for the next picture.
-  const snaps = useQuery({
-    queryKey: ["face-snaps", cameraId],
-    queryFn: () => listSnaps({ data: { cameraId } }),
-    refetchInterval: 10000,
-  });
-  const [picked, setPicked] = useState<string | null>(null);
-  const recent = (snaps.data ?? []).slice(0, 12);
   return (
     <div className="rounded border p-2">
-      {recent.length > 0 && (
-        <div className="mb-3">
-          <p className="text-[10px] text-muted-foreground">People seen at this camera (newest first, updates by itself). Tap the face of the person whose name you typed, then save it.</p>
-          <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-            {recent.map((s) => (
-              <button key={s.file} type="button" onClick={() => setPicked(picked === s.file ? null : s.file)} className={`shrink-0 rounded border-2 ${picked === s.file ? "border-primary" : "border-transparent"}`} title={new Date(s.seenAt).toLocaleString()}>
-                {s.url ? <img src={s.url} alt="Face seen at this camera" className="h-20 w-20 rounded object-cover" /> : <div className="h-20 w-20 rounded bg-muted" />}
-                <span className="block text-[10px] text-muted-foreground">{new Date(s.seenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-              </button>
-            ))}
-          </div>
-          <Button type="button" size="sm" className="mt-2 w-full" disabled={busy || !picked} onClick={() => picked && onUseSnap(picked)}>{busy ? "Adding…" : picked ? "Save this face" : "Tap a face above"}</Button>
-          <p className="mt-3 text-[10px] text-muted-foreground">Or use the camera's latest full picture:</p>
-        </div>
-      )}
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
         <span>Ask the person to stand facing the camera (movement at the door sends a fresh picture).{picture.data?.at ? ` Picture from ${new Date(picture.data.at).toLocaleTimeString()}.` : ""}</span>
         <span className="flex shrink-0">
@@ -226,63 +176,6 @@ function Webcam({ busy, onUse, onClose }: { busy: boolean; onUse: (photo: string
           ? <Button type="button" size="sm" variant="outline" onClick={() => setShot(null)}>Retake</Button>
           : <Button type="button" size="sm" variant="outline" disabled={!!error} onClick={capture}><Camera /> Capture</Button>}
         <Button type="button" size="sm" disabled={busy || !shot} onClick={() => shot && onUse(shot)}>{busy ? "Adding…" : "Use this photo"}</Button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Faces the relay saw at this camera but could not recognise. Saying who it
- * was turns the snap into a photo of that person from this camera's own
- * angle, which matches far better than a photo taken face-on.
- */
-function UnrecognisedFaces({ cameraId, names }: { cameraId: string; names: string[] }) {
-  const qc = useQueryClient();
-  const list = useServerFn(listFaceSnaps);
-  const teach = useServerFn(teachFaceSnap);
-  const dismiss = useServerFn(dismissFaceSnap);
-  const key = ["face-snaps", cameraId];
-  const snaps = useQuery({ queryKey: key, queryFn: () => list({ data: { cameraId } }), refetchInterval: 60000 });
-  const [busy, setBusy] = useState<string | null>(null);
-  if (!snaps.data?.length) return null;
-  async function act(file: string, name?: string) {
-    setBusy(file);
-    try {
-      if (name) {
-        const result = await teach({ data: { cameraId, file, name } });
-        qc.setQueryData(["allowed-faces", cameraId], result.faces);
-        qc.setQueryData(key, result.snaps);
-        toast.success(`Saved as ${name}. The relay picks it up within a minute.`);
-      } else {
-        qc.setQueryData(key, await dismiss({ data: { cameraId, file } }));
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save");
-    } finally {
-      setBusy(null);
-    }
-  }
-  return (
-    <div className="mt-4 border-t pt-3">
-      <p className="text-xs">Faces not recognised ({snaps.data.length})</p>
-      <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
-        Seen by this camera but not matched to anyone. If you know who it is, tap the name: the picture becomes one of their photos, taken from this camera's angle, so they are recognised more easily next time. Only save clear pictures of the right person; remove the rest.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-3">
-        {snaps.data.map((s) => (
-          <figure key={s.file} className="w-28 text-center">
-            {s.url ? <img src={s.url} alt="Unrecognised face" className="h-28 w-28 rounded object-cover" /> : <div className="h-28 w-28 rounded bg-muted" />}
-            <figcaption className="mt-1 text-[10px] text-muted-foreground">
-              {new Date(s.seenAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-            </figcaption>
-            <div className="mt-1 grid gap-1">
-              {names.map((n) => (
-                <Button key={n} type="button" size="sm" variant="outline" className="h-6 text-[10px]" disabled={busy === s.file} onClick={() => void act(s.file, n)}>This is {n}</Button>
-              ))}
-              <Button type="button" size="sm" variant="ghost" className="h-6 text-[10px]" disabled={busy === s.file} onClick={() => void act(s.file)}><Trash2 /> Remove</Button>
-            </div>
-          </figure>
-        ))}
       </div>
     </div>
   );

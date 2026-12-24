@@ -127,14 +127,3 @@ describe("stronger recogniser helpers", () => {
     expect(fileFromTar(tar, "other")).toBeNull();
   });
 });
-
-describe("face snaps", () => {
-  it("round-trips the time and face size in the file name", async () => {
-    const { faceSnapFileName, faceSnapFromFileName } = await import("@/lib/vision/faces");
-    const at = Date.parse("2026-12-22T04:27:54.000Z");
-    const name = faceSnapFileName(at, 33.4);
-    expect(name).toBe(`${at}__33.jpg`);
-    expect(faceSnapFromFileName(name)).toEqual({ seenAt: "2026-12-22T04:27:54.000Z", facePx: 33 });
-    expect(faceSnapFromFileName("abc__Ansel.jpg")).toBeNull();
-  });
-});

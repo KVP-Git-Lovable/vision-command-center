@@ -1,13 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { authenticateRelay } from "@/lib/vision/relay-auth.server";
-import {
-  FACE_LOG_PRIMITIVE,
-  MAX_FACE_SNAPS,
-  faceSnapFileName,
-  faceSnapFromFileName,
-  faceSnapsFolder,
-} from "@/lib/vision/faces";
+import { FACE_LOG_PRIMITIVE, faceSnapsFolder } from "@/lib/vision/faces";
 
 const payloadSchema = z.object({
   cameraId: z.uuid(),
@@ -22,8 +16,9 @@ const payloadSchema = z.object({
 });
 
 /**
- * A face the relay saw at a camera with an "Arrivals and exits" rule but could
- * not recognise. Kept (newest MAX_FACE_SNAPS) so someone can say who it was.
+ * Older relays send a picture of each face they could not recognise. Those
+ * pictures are no longer kept: the request is accepted and discarded, and any
+ * pictures saved earlier for the camera are deleted.
  */
 export const Route = createFileRoute("/api/public/face-snap")({
   server: {
@@ -65,26 +60,15 @@ export const Route = createFileRoute("/api/public/face-snap")({
             { status: 409 },
           );
         }
+        // Walk-in pictures are switched off: store nothing, and delete any
+        // that an earlier version saved.
         const folder = faceSnapsFolder(camera);
-        const bytes = Uint8Array.from(atob(payload.snapshot.split(",")[1] ?? ""), (c) =>
-          c.charCodeAt(0),
-        );
-        const name = faceSnapFileName(Date.parse(payload.seenAt), payload.facePx);
-        const { error } = await supabaseAdmin.storage
-          .from("baselines")
-          .upload(`${folder}/${name}`, bytes, { contentType: "image/jpeg", upsert: true });
-        if (error) return Response.json({ error: error.message }, { status: 500 });
-        // Keep only the newest snaps.
         const { data: files } = await supabaseAdmin.storage
           .from("baselines")
-          .list(folder, { limit: 200 });
-        const old = (files ?? [])
-          .filter((f) => faceSnapFromFileName(f.name))
-          .sort((a, b) => b.name.localeCompare(a.name))
-          .slice(MAX_FACE_SNAPS)
-          .map((f) => `${folder}/${f.name}`);
-        if (old.length) await supabaseAdmin.storage.from("baselines").remove(old);
-        return Response.json({ ok: true });
+          .list(folder, { limit: 1000 });
+        const saved = (files ?? []).map((f) => `${folder}/${f.name}`);
+        if (saved.length) await supabaseAdmin.storage.from("baselines").remove(saved);
+        return Response.json({ ok: true, stored: false });
       },
     },
   },
