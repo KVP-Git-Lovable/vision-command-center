@@ -1,13 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { PageHeading, useWorkspace } from "@/components/vision/shared";
 import { useGoalsUpdate } from "@/components/vision/use-goals";
-import { GOAL_GROUPS, enabledGoals, setGoalsEnabled } from "@/lib/vision/goals";
-import { enabledSee, seeGroups, setSeeEnabled } from "@/lib/vision/see-options";
+import { GOALS, enabledGoals, setGoalsEnabled, type MasterItem } from "@/lib/vision/goals";
+import {
+  SEE_GROUPS,
+  enabledSee,
+  setIndustry,
+  setSeeEnabled,
+  workspaceIndustry,
+} from "@/lib/vision/see-options";
 
 export const Route = createFileRoute("/admin/master-data")({
   head: () => ({
@@ -20,16 +24,9 @@ export const Route = createFileRoute("/admin/master-data")({
   component: MasterData,
 });
 
-const LISTS = [
-  { id: "goals", label: "Goals" },
-  { id: "see", label: "What to see" },
-] as const;
-
 function MasterData() {
   const { data, error } = useWorkspace(),
-    { update, saving } = useGoalsUpdate(),
-    [list, setList] = useState<(typeof LISTS)[number]["id"]>("goals"),
-    [search, setSearch] = useState("");
+    { update, saving } = useGoalsUpdate();
   if (!data)
     return error ? (
       <p className="text-sm text-destructive">{error.message}</p>
@@ -37,129 +34,138 @@ function MasterData() {
       <Loader2 className="size-5 animate-spin text-muted-foreground" />
     );
   const blocks = data.primitives,
-    goals = list === "goals",
-    all = goals ? GOAL_GROUPS : seeGroups(blocks),
-    total = all.reduce((n, g) => n + g.items.length, 0),
-    on = new Set(
-      goals
-        ? enabledGoals(data.priorities)
-        : enabledSee(data.priorities, blocks).map((option) => option.id),
-    );
-  const used = (id: string) =>
-    data.detections.filter((d) => (goals ? d.goal : d.primitive) === id).length;
-  const words = search.trim().toLowerCase();
-  const groups = all
-    .map((g) => ({
-      ...g,
-      items: g.name.toLowerCase().includes(words)
-        ? g.items
-        : g.items.filter((item) => item.label.toLowerCase().includes(words)),
-    }))
-    .filter((g) => g.items.length);
+    industry = workspaceIndustry(data.priorities),
+    goalsOn = enabledGoals(data.priorities),
+    seeOn = enabledSee(data.priorities, blocks).map((option) => option.id);
 
-  async function toggle(ids: string[], enable: boolean, name: string) {
-    if (
-      !(await update((saved) =>
-        goals ? setGoalsEnabled(saved, ids, enable) : setSeeEnabled(saved, blocks, ids, enable),
-      ))
-    )
-      return;
-    const using = enable ? 0 : ids.reduce((n, id) => n + used(id), 0);
+  function toggled(name: string, on: boolean, using: number) {
     toast.success(
-      `${name} switched ${enable ? "on" : "off"}`,
-      using
+      `${name} switched ${on ? "on" : "off"}`,
+      !on && using
         ? {
             description: `${using} existing ${using === 1 ? "detection keeps" : "detections keep"} running with it.`,
           }
         : undefined,
     );
   }
+  const goalUse = (id: string) => data.detections.filter((d) => d.goal === id).length,
+    seeUse = (id: string) => data.detections.filter((d) => d.primitive === id).length;
+  async function toggleGoal(item: MasterItem, on: boolean) {
+    if (await update((saved) => setGoalsEnabled(saved, [item.id], on)))
+      toggled(item.label, on, goalUse(item.id));
+  }
+  async function toggleSee(item: MasterItem, on: boolean) {
+    if (await update((saved) => setSeeEnabled(saved, blocks, [item.id], on)))
+      toggled(item.label, on, seeUse(item.id));
+  }
 
   return (
     <>
       <PageHeading
         title="Master data"
-        subtitle={"Only switched-on options appear when you configure a detection."}
-      >
-        <input
-          type="search"
-          aria-label="Search options"
-          placeholder="Search options or industries"
-          className="w-60"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </PageHeading>
-      <div
-        role="group"
-        aria-label="Master data list"
-        className="mb-5 flex flex-wrap items-center gap-2"
-      >
-        {LISTS.map((l) => (
-          <Button
-            key={l.id}
-            size="sm"
-            variant={list === l.id ? "default" : "outline"}
-            aria-pressed={list === l.id}
-            onClick={() => setList(l.id)}
-          >
-            <span className="text-xs">{l.label}</span>
-          </Button>
-        ))}
-        <span className="ml-2 text-xs text-muted-foreground">
-          {on.size} of {total} switched on
-        </span>
-      </div>
+        subtitle="Only switched-on options appear when you configure a detection."
+      />
+      <section className="panel mb-5 flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <h2 className="text-sm">Your industry</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Adds what cameras usually look for in your kind of business.
+          </p>
+        </div>
+        <select
+          aria-label="Your industry"
+          className="w-full sm:w-72"
+          value={industry?.id ?? ""}
+          disabled={saving}
+          onChange={async (e) => {
+            const next = SEE_GROUPS.find((g) => g.id === e.target.value);
+            if (next && (await update((saved) => setIndustry(saved, blocks, next.id))))
+              toast.success(`${next.name} options added`);
+          }}
+        >
+          <option value="" disabled>
+            Choose your industry
+          </option>
+          {SEE_GROUPS.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </section>
       <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {groups.map((g) => {
-          const ids = g.items.map((item) => item.id),
-            count = ids.filter((id) => on.has(id)).length,
-            allOn = count === ids.length;
-          return (
-            <section key={g.id} className="panel p-5">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <h2 className="text-sm">
-                  {g.name}
-                  <span className="ml-2 whitespace-nowrap text-xs font-normal text-muted-foreground">
-                    {count}/{ids.length} on
-                  </span>
-                </h2>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={saving}
-                  aria-label={`Switch all ${g.name} options ${allOn ? "off" : "on"}`}
-                  onClick={() => toggle(ids, !allOn, g.name)}
-                >
-                  <span className="text-xs">{allOn ? "All off" : "All on"}</span>
-                </Button>
-              </div>
-              {g.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex min-h-11 items-center gap-3 border-b border-border py-2 last:border-0"
-                >
-                  <span className="flex-1 text-xs">{item.label}</span>
-                  {used(item.id) > 0 && (
-                    <span className="text-[10px] text-muted-foreground">
-                      Used by {used(item.id)}
-                    </span>
-                  )}
-                  <Switch
-                    aria-label={item.label}
-                    checked={on.has(item.id)}
-                    disabled={saving}
-                    onCheckedChange={(enable) => toggle([item.id], enable, item.label)}
-                  />
-                </div>
-              ))}
-            </section>
-          );
-        })}
+        <OptionList
+          title="Goals"
+          hint="How serious an incident is"
+          items={GOALS}
+          on={goalsOn}
+          used={goalUse}
+          disabled={saving}
+          onToggle={toggleGoal}
+        />
+        <OptionList
+          title="What to see · General"
+          hint="Useful in every business"
+          items={blocks.map((b) => ({ id: b.id, label: b.name }))}
+          on={seeOn}
+          used={seeUse}
+          disabled={saving}
+          onToggle={toggleSee}
+        />
+        {industry && (
+          <OptionList
+            title={`What to see · ${industry.name}`}
+            hint="Added for your industry"
+            items={industry.items}
+            on={seeOn}
+            used={seeUse}
+            disabled={saving}
+            onToggle={toggleSee}
+          />
+        )}
       </div>
-      {!groups.length && (
-        <p className="text-sm text-muted-foreground">No option or industry matches your search.</p>
-      )}
     </>
+  );
+}
+
+function OptionList({
+  title,
+  hint,
+  items,
+  on,
+  used,
+  disabled,
+  onToggle,
+}: {
+  title: string;
+  hint: string;
+  items: MasterItem[];
+  on: string[];
+  used: (id: string) => number;
+  disabled: boolean;
+  onToggle: (item: MasterItem, on: boolean) => void;
+}) {
+  return (
+    <section className="panel p-5">
+      <h2 className="text-sm">{title}</h2>
+      <p className="mb-2 mt-1 text-xs text-muted-foreground">{hint}</p>
+      {items.map((item) => (
+        <div
+          key={item.id}
+          className="flex min-h-11 items-center gap-3 border-b border-border py-2 last:border-0"
+        >
+          <span className="flex-1 text-xs">{item.label}</span>
+          {used(item.id) > 0 && (
+            <span className="text-[10px] text-muted-foreground">Used by {used(item.id)}</span>
+          )}
+          <Switch
+            aria-label={item.label}
+            checked={on.includes(item.id)}
+            disabled={disabled}
+            onCheckedChange={(next) => onToggle(item, next)}
+          />
+        </div>
+      ))}
+    </section>
   );
 }

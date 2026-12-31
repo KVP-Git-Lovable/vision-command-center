@@ -27,7 +27,7 @@ import { applyIndustryPack } from "@/lib/vision/relay.functions";
 import { toast } from "sonner";
 import type { Detection } from "@/lib/vision/rules";
 import { enabledGoals, goalLabel, goalWeight, moveGoal } from "@/lib/vision/goals";
-import { enabledSee, seeGroups } from "@/lib/vision/see-options";
+import { enabledSee, seeLabel } from "@/lib/vision/see-options";
 import { FACE_LOG_PRIMITIVE, FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
 import { useGoalsUpdate } from "@/components/vision/use-goals";
 export const Route = createFileRoute("/detection-studio")({
@@ -481,9 +481,9 @@ function DetectionEditor({
               <select value={primitive} onChange={(e) => setPrimitive(e.target.value)}>
                 {!visible.some((o) => o.id === primitive) && (
                   <option value={primitive}>
-                    {seeGroups(blocks)
-                      .flatMap((g) => g.items)
-                      .find((o) => o.id === primitive)?.label ?? primitive}{" "}
+                    {blocks.find((b) => b.id === primitive)?.name ??
+                      seeLabel(primitive) ??
+                      primitive}{" "}
                     (switched off)
                   </option>
                 )}

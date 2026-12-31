@@ -1,5 +1,14 @@
 import type { Json } from "@/integrations/supabase/types";
-import { group, readEnabled, setEnabled, type MasterGroup } from "./goals";
+import { asProfile, readEnabled, setEnabled, type MasterItem } from "./goals";
+
+export type MasterGroup = { id: string; name: string; items: MasterItem[] };
+
+/** Choices of an industry; the industry prefix keeps ids unique across the list. */
+const group = (id: string, name: string, items: Record<string, string>): MasterGroup => ({
+  id,
+  name,
+  items: Object.entries(items).map(([key, label]) => ({ id: `${id}_${key}`, label })),
+});
 
 // "What to see" choices beyond the building blocks stored in the database. The AI is told the
 // label, so each one names something visible in a picture; none may ask who a person is.
@@ -109,36 +118,42 @@ const LABELS = new Map(SEE_GROUPS.flatMap((g) => g.items).map((o) => [o.id, o.la
 /** The label of a choice from this list; undefined for the database's own building blocks. */
 export const seeLabel = (id: string) => LABELS.get(id);
 
+// Saved next to the goals in the workspace's priority_profiles.goals.
 const ENABLED_KEY = "_enabled_see";
+const INDUSTRY_KEY = "_industry";
 type Block = { id: string; name: string };
 
-/** Every choice: the database's building blocks first, then the industries. */
-export const seeGroups = (blocks: Block[]): MasterGroup[] => [
-  {
-    id: "general",
-    name: "All industries",
-    items: blocks.map((b) => ({ id: b.id, label: b.name })),
-  },
-  ...SEE_GROUPS,
+/** The industry an admin picked, if any. */
+export const workspaceIndustry = (value: Json | undefined) =>
+  SEE_GROUPS.find((g) => g.id === asProfile(value)[INDUSTRY_KEY]);
+
+const choices = (value: Json | undefined, blocks: Block[]): MasterItem[] => [
+  ...blocks.map((b) => ({ id: b.id, label: b.name })),
+  ...(workspaceIndustry(value)?.items ?? []),
 ];
 
-/** Switched-on choices in list order. Until an admin chooses, the building blocks. */
+/** Switched-on building blocks and choices of the picked industry; all blocks until changed. */
 export function enabledSee(value: Json | undefined, blocks: Block[]) {
-  const all = seeGroups(blocks).flatMap((g) => g.items);
-  const on = readEnabled(value, ENABLED_KEY).filter((id) => all.some((o) => o.id === id));
-  return on.length ? all.filter((o) => on.includes(o.id)) : all.slice(0, blocks.length);
+  const all = choices(value, blocks),
+    saved = readEnabled(value, ENABLED_KEY),
+    on = all.filter((o) => saved.includes(o.id));
+  return on.length ? on : all.slice(0, blocks.length);
 }
+
+const enabledIds = (value: Json | undefined, blocks: Block[]) =>
+  enabledSee(value, blocks).map((o) => o.id);
 
 export const setSeeEnabled = (
   value: Json | undefined,
   blocks: Block[],
   ids: string[],
   on: boolean,
-) =>
-  setEnabled(
-    value,
-    ENABLED_KEY,
-    enabledSee(value, blocks).map((o) => o.id),
-    ids,
-    on,
-  );
+) => setEnabled(value, ENABLED_KEY, enabledIds(value, blocks), ids, on);
+
+/** Picks the industry and switches its choices on, in place of the previous industry's. */
+export function setIndustry(value: Json | undefined, blocks: Block[], id: string) {
+  const previous = workspaceIndustry(value)?.items.map((o) => o.id) ?? [],
+    next = SEE_GROUPS.find((g) => g.id === id)?.items.map((o) => o.id) ?? [],
+    kept = enabledIds(value, blocks).filter((o) => !previous.includes(o));
+  return { ...asProfile(value), [INDUSTRY_KEY]: id, [ENABLED_KEY]: [...kept, ...next] };
+}

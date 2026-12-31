@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { DEFAULT_GOALS, GOAL_IDS } from "./goals";
+import { GOAL_IDS } from "./goals";
 export const analyzeFrame = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
@@ -58,7 +58,7 @@ export const draftDetection = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       text: z.string().min(10).max(2000),
-      goals: z.array(z.enum(GOAL_IDS)).min(1).default(DEFAULT_GOALS),
+      goals: z.array(z.enum(GOAL_IDS)).min(1).default(GOAL_IDS),
       primitives: z
         .array(z.string().regex(/^[a-z_]{2,60}$/))
         .min(1)
