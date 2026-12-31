@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { DEFAULT_GOALS, GOAL_IDS } from "./goals";
 export const analyzeFrame = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
@@ -33,7 +34,7 @@ export const analyzeFrame = createServerFn({ method: "POST" })
   });
 const draftSchema = z.object({
   name: z.string(),
-  goal: z.enum(["safety", "security", "operations", "compliance", "customer_experience"]),
+  goal: z.enum(GOAL_IDS),
   primitive: z.enum([
     "person",
     "vehicle",
@@ -52,7 +53,12 @@ const draftSchema = z.object({
 });
 export const draftDetection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ text: z.string().min(10).max(2000) }))
+  .inputValidator(
+    z.object({
+      text: z.string().min(10).max(2000),
+      goals: z.array(z.enum(GOAL_IDS)).min(1).default(DEFAULT_GOALS),
+    }),
+  )
   .handler(async ({ data }) => {
     const { structuredText } = await import("./model.server");
     return draftSchema.parse(
@@ -65,7 +71,7 @@ export const draftDetection = createServerFn({ method: "POST" })
             name: { type: "string" },
             goal: {
               type: "string",
-              enum: ["safety", "security", "operations", "compliance", "customer_experience"],
+              enum: data.goals,
             },
             primitive: {
               type: "string",

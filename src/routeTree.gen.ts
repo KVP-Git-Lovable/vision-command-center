@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as DetectionStudioRouteImport } from './routes/detection-studio'
 import { Route as IncidentsRouteImport } from './routes/incidents'
 import { Route as LoginRouteImport } from './routes/login'
@@ -18,6 +19,9 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitesCamerasRouteImport } from './routes/sites-cameras'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as VideoWallRouteImport } from './routes/video-wall'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminMasterDataRouteImport } from './routes/admin.master-data'
+import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as PublicRelayRouteImport } from './routes/public/relay'
 import { Route as ApiPublicFaceLogRouteImport } from './routes/api/public/face-log'
 import { Route as ApiPublicFaceSnapRouteImport } from './routes/api/public/face-snap'
@@ -29,6 +33,11 @@ import { Route as ApiPublicJobsVisionHealthRouteImport } from './routes/api/publ
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DetectionStudioRoute = DetectionStudioRouteImport.update({
@@ -71,6 +80,21 @@ const VideoWallRoute = VideoWallRouteImport.update({
   path: '/video-wall',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMasterDataRoute = AdminMasterDataRouteImport.update({
+  id: '/master-data',
+  path: '/master-data',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRoute,
+} as any)
 const PublicRelayRoute = PublicRelayRouteImport.update({
   id: '/public/relay',
   path: '/public/relay',
@@ -110,6 +134,7 @@ const ApiPublicJobsVisionHealthRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteWithChildren
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -118,7 +143,10 @@ export interface FileRoutesByFullPath {
   '/sites-cameras': typeof SitesCamerasRoute
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
+  '/admin/master-data': typeof AdminMasterDataRoute
+  '/admin/users': typeof AdminUsersRoute
   '/public/relay': typeof PublicRelayRoute
+  '/admin/': typeof AdminIndexRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -136,7 +164,10 @@ export interface FileRoutesByTo {
   '/sites-cameras': typeof SitesCamerasRoute
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
+  '/admin/master-data': typeof AdminMasterDataRoute
+  '/admin/users': typeof AdminUsersRoute
   '/public/relay': typeof PublicRelayRoute
+  '/admin': typeof AdminIndexRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -147,6 +178,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteWithChildren
   '/detection-studio': typeof DetectionStudioRoute
   '/incidents': typeof IncidentsRoute
   '/login': typeof LoginRoute
@@ -155,7 +187,10 @@ export interface FileRoutesById {
   '/sites-cameras': typeof SitesCamerasRoute
   '/users': typeof UsersRoute
   '/video-wall': typeof VideoWallRoute
+  '/admin/master-data': typeof AdminMasterDataRoute
+  '/admin/users': typeof AdminUsersRoute
   '/public/relay': typeof PublicRelayRoute
+  '/admin/': typeof AdminIndexRoute
   '/api/public/face-log': typeof ApiPublicFaceLogRoute
   '/api/public/face-snap': typeof ApiPublicFaceSnapRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -167,6 +202,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -175,7 +211,10 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/users'
     | '/video-wall'
+    | '/admin/master-data'
+    | '/admin/users'
     | '/public/relay'
+    | '/admin/'
     | '/api/public/face-log'
     | '/api/public/face-snap'
     | '/api/public/ingest'
@@ -193,7 +232,10 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/users'
     | '/video-wall'
+    | '/admin/master-data'
+    | '/admin/users'
     | '/public/relay'
+    | '/admin'
     | '/api/public/face-log'
     | '/api/public/face-snap'
     | '/api/public/ingest'
@@ -203,6 +245,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/admin'
     | '/detection-studio'
     | '/incidents'
     | '/login'
@@ -211,7 +254,10 @@ export interface FileRouteTypes {
     | '/sites-cameras'
     | '/users'
     | '/video-wall'
+    | '/admin/master-data'
+    | '/admin/users'
     | '/public/relay'
+    | '/admin/'
     | '/api/public/face-log'
     | '/api/public/face-snap'
     | '/api/public/ingest'
@@ -222,6 +268,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRouteWithChildren
   DetectionStudioRoute: typeof DetectionStudioRoute
   IncidentsRoute: typeof IncidentsRoute
   LoginRoute: typeof LoginRoute
@@ -246,6 +293,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/detection-studio': {
@@ -304,6 +358,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VideoWallRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/master-data': {
+      id: '/admin/master-data'
+      path: '/master-data'
+      fullPath: '/admin/master-data'
+      preLoaderRoute: typeof AdminMasterDataRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/public/relay': {
       id: '/public/relay'
       path: '/public/relay'
@@ -356,8 +431,23 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AdminRouteChildren {
+  AdminMasterDataRoute: typeof AdminMasterDataRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminMasterDataRoute: AdminMasterDataRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminIndexRoute: AdminIndexRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRouteWithChildren,
   DetectionStudioRoute: DetectionStudioRoute,
   IncidentsRoute: IncidentsRoute,
   LoginRoute: LoginRoute,

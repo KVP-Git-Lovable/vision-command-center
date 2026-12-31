@@ -15,7 +15,7 @@ import {
   Download,
   WifiOff,
   Settings,
-  Users,
+  ShieldCheck,
   Loader2,
   Menu,
   PanelLeftClose,
@@ -39,6 +39,7 @@ const MENU_PAGES = [
   "/detection-studio",
   "/sites-cameras",
 ] as const;
+const ADMIN_PAGES = ["/admin/users", "/admin/master-data"] as const;
 /** Remembers on this device whether the side menu is shrunk to icons. */
 const MENU_KEY = "vision-menu-collapsed";
 type InstallEvent = Event & { prompt: () => Promise<void> };
@@ -156,7 +157,7 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(() => {
-      for (const to of auth.role === "admin" ? [...MENU_PAGES, "/users" as const] : MENU_PAGES)
+      for (const to of auth.role === "admin" ? [...MENU_PAGES, ...ADMIN_PAGES] : MENU_PAGES)
         void router.preloadRoute({ to }).catch(() => undefined);
       void import("./page-queries")
         .then((m) => m.prefetchPages(qc, auth.org, auth.role === "admin"))
@@ -204,7 +205,9 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
     { to: "/incidents", label: "Incidents", icon: Bell, alerts: pending.length },
     { to: "/detection-studio", label: "Detection Studio", icon: ScanLine },
     { to: "/sites-cameras", label: "Sites & Cameras", icon: Camera },
-    ...(auth.role === "admin" ? [{ to: "/users", label: "Users", icon: Users } as const] : []),
+    ...(auth.role === "admin"
+      ? [{ to: "/admin", label: "Admin", icon: ShieldCheck } as const]
+      : []),
   ] as const;
   return (
     <div className="app-shell">
