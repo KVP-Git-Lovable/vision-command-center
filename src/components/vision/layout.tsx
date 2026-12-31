@@ -17,6 +17,9 @@ import {
   Settings,
   Users,
   Loader2,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVisionAuth, AUTH_PATHS, goToLogin } from "./auth";
@@ -27,7 +30,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { SettingsPanel } from "./settings";
-/** Pages behind the top menu; their code is fetched in the background once the app is open. */
+import { cn } from "@/lib/utils";
+/** Pages behind the side menu; their code is fetched in the background once the app is open. */
 const MENU_PAGES = [
   "/",
   "/incidents",
@@ -35,6 +39,8 @@ const MENU_PAGES = [
   "/detection-studio",
   "/sites-cameras",
 ] as const;
+/** Remembers on this device whether the side menu is shrunk to icons. */
+const MENU_KEY = "vision-menu-collapsed";
 type InstallEvent = Event & { prompt: () => Promise<void> };
 export function VisionLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation(),
@@ -43,6 +49,8 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
     [online, setOnline] = useState(true),
     [notifications, setNotifications] = useState(false),
     [settings, setSettings] = useState(false),
+    [collapsed, setCollapsed] = useState(false),
+    [menuOpen, setMenuOpen] = useState(false),
     [install, setInstall] = useState<InstallEvent | null>(null);
   const auth = useVisionAuth(),
     { data } = useWorkspace(),
@@ -57,6 +65,34 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setDark(location.pathname === "/" || location.pathname === "/video-wall");
   }, [location.pathname]);
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(MENU_KEY);
+    } catch {
+      /* storage blocked: use the default */
+    }
+    // Until the person chooses, narrow screens start with the icon-only menu.
+    setCollapsed(saved ? saved === "1" : window.innerWidth < 1024);
+  }, []);
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(MENU_KEY, next ? "1" : "0");
+    } catch {
+      /* storage blocked: the choice lasts until reload */
+    }
+  }
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
   useEffect(() => {
     const changed = () => setOnline(navigator.onLine),
       onInstall = (e: Event) => {
@@ -162,21 +198,43 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     );
+  const menu = [
+    { to: "/", label: "Command Center", icon: LayoutDashboard },
+    { to: "/video-wall", label: "Video Wall", icon: Monitor, count: data?.cameras.length ?? 0 },
+    { to: "/incidents", label: "Incidents", icon: Bell, alerts: pending.length },
+    { to: "/detection-studio", label: "Detection Studio", icon: ScanLine },
+    { to: "/sites-cameras", label: "Sites & Cameras", icon: Camera },
+    ...(auth.role === "admin" ? [{ to: "/users", label: "Users", icon: Users } as const] : []),
+  ] as const;
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-6 py-4">
-          <Link to="/" className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-md bg-accent-gold text-primary-foreground">
-              <ScanLine className="size-6" />
-            </div>
-            <div>
-              <div className="text-base font-semibold">
-                quickapp<span className="ml-1 text-accent-bronze">vision</span>
+        <div className="flex items-center justify-between gap-4 px-6 py-4">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-ml-2 md:hidden"
+              title="Open menu"
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              aria-controls="side-menu"
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu />
+            </Button>
+            <Link to="/" className="flex items-center gap-3">
+              <div className="flex size-9 items-center justify-center rounded-md bg-accent-gold text-primary-foreground">
+                <ScanLine className="size-6" />
               </div>
-              <div className="mt-0.5 text-[9px] opacity-60">VIDEO INTELLIGENCE</div>
-            </div>
-          </Link>
+              <div>
+                <div className="text-base font-semibold">
+                  quickapp<span className="ml-1 text-accent-bronze">vision</span>
+                </div>
+                <div className="mt-0.5 text-[9px] opacity-60">VIDEO INTELLIGENCE</div>
+              </div>
+            </Link>
+          </div>
           <div className="hidden items-center gap-3 text-xs text-muted-foreground md:flex">
             <Building2 className="size-4" />
             <span>{auth.user ? auth.orgName || "Your workspace" : "Live cameras"}</span>
@@ -249,78 +307,88 @@ export function VisionLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      {auth.user && (
-        <nav className="border-b border-border">
-          <div className="mx-auto flex max-w-[1600px] overflow-x-auto px-3">
-            <Link
-              to="/"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-              activeOptions={{ exact: true }}
-            >
-              <LayoutDashboard className="size-4" />
-              Command Center
-            </Link>
-            <Link
-              to="/video-wall"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-            >
-              <Monitor className="size-4" />
-              Video Wall
-              <span className="text-[10px] text-muted-foreground">{data?.cameras.length ?? 0}</span>
-            </Link>
-            <Link
-              to="/incidents"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-            >
-              <Bell className="size-4" />
-              Incidents
-              {pending.length > 0 && (
-                <span className="rounded bg-destructive/15 px-1.5 text-[10px] text-destructive">
-                  {pending.length}
-                </span>
-              )}
-            </Link>
-            <Link
-              to="/detection-studio"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-            >
-              <ScanLine className="size-4" />
-              Detection Studio
-            </Link>
-            <Link
-              to="/sites-cameras"
-              className="nav-link"
-              activeProps={{ className: "nav-link active" }}
-            >
-              <Camera className="size-4" />
-              Sites & Cameras
-            </Link>
-            {auth.role === "admin" && (
-              <Link to="/users" className="nav-link" activeProps={{ className: "nav-link active" }}>
-                <Users className="size-4" />
-                Users
-              </Link>
+      <div className="flex">
+        {menuOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/60 md:hidden"
+            onClick={() => setMenuOpen(false)}
+          />
+        )}
+        <aside
+          id="side-menu"
+          className={cn("side-menu", collapsed && "collapsed", menuOpen && "open")}
+        >
+          <button
+            type="button"
+            className="side-toggle hidden md:flex"
+            title={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-expanded={!collapsed}
+            aria-controls="side-menu"
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4 shrink-0" />
+            ) : (
+              <PanelLeftClose className="size-4 shrink-0" />
             )}
-          </div>
-        </nav>
-      )}
-      {!online && (
-        <div className="flex items-center justify-center gap-2 bg-warning/15 py-2 text-xs text-warning">
-          <WifiOff className="size-4" />
-          Offline · new checks are paused
+            <span className="side-label">Collapse</span>
+          </button>
+          <button
+            type="button"
+            className="side-toggle flex md:hidden"
+            onClick={() => setMenuOpen(false)}
+          >
+            <PanelLeftClose className="size-4 shrink-0" />
+            Close menu
+          </button>
+          <nav aria-label="Pages">
+            {menu.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="nav-link"
+                activeProps={{ className: "nav-link active" }}
+                activeOptions={{ exact: item.to === "/" }}
+                title={collapsed ? item.label : undefined}
+                aria-label={collapsed ? item.label : undefined}
+                onClick={() => setMenuOpen(false)}
+              >
+                <item.icon className="size-4 shrink-0" />
+                <span className="side-label">{item.label}</span>
+                {"count" in item && (
+                  <span className="side-label ml-auto text-[10px] text-muted-foreground">
+                    {item.count}
+                  </span>
+                )}
+                {"alerts" in item && item.alerts > 0 && (
+                  <>
+                    <span className="side-label ml-auto rounded bg-destructive/15 px-1.5 text-[10px] text-destructive">
+                      {item.alerts}
+                    </span>
+                    <span className="side-dot" />
+                  </>
+                )}
+              </Link>
+            ))}
+          </nav>
+        </aside>
+        <div className="min-w-0 flex-1">
+          {!online && (
+            <div className="flex items-center justify-center gap-2 bg-warning/15 py-2 text-xs text-warning">
+              <WifiOff className="size-4" />
+              Offline · new checks are paused
+            </div>
+          )}
+          <main className="page-main mx-auto max-w-[1600px] p-7">{children}</main>
+          <footer className="mx-auto flex max-w-[1600px] flex-wrap justify-between gap-3 border-t border-border px-7 py-4 text-[10px] text-muted-foreground">
+            <span>
+              Quickapp Vision <span className="mx-2">/</span> Intelligence with human oversight
+            </span>
+            <span>Workspace data · private snapshots</span>
+          </footer>
         </div>
-      )}
-      <main className="page-main mx-auto max-w-[1600px] p-7">{children}</main>
-      <footer className="mx-auto flex max-w-[1600px] flex-wrap justify-between gap-3 border-t border-border px-7 py-4 text-[10px] text-muted-foreground">
-        <span>
-          Quickapp Vision <span className="mx-2">/</span> Intelligence with human oversight
-        </span>
-        <span>Workspace data · private snapshots</span>
-      </footer>
+      </div>
       <Sheet open={notifications} onOpenChange={setNotifications}>
         <SheetContent className="max-w-2xl">
           <SheetTitle>Notifications</SheetTitle>

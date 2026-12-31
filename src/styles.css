@@ -319,20 +319,96 @@ label textarea {
   color: var(--muted-foreground);
   background: var(--muted);
 }
-.nav-link {
-  color: var(--muted-foreground);
-  padding: 18px 16px;
-  font-size: 12px;
-  display: flex;
+.side-menu {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  flex-shrink: 0;
+  width: 216px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px 10px;
+  background: var(--card);
+  border-right: 1px solid var(--border);
+  transition: width 0.2s ease;
+}
+.side-menu.collapsed {
+  width: 60px;
+}
+.nav-link,
+.side-toggle {
+  position: relative;
+  width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 13px;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
+}
+.nav-link {
+  display: flex;
+  margin-top: 4px;
+}
+.side-toggle {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.nav-link:hover,
+.side-toggle:hover {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--primary) 5%, transparent);
 }
 .nav-link.active {
   color: var(--primary);
-  border-bottom-color: var(--primary);
-  background: color-mix(in oklab, var(--primary) 5%, transparent);
+  font-weight: 500;
+  background: color-mix(in oklab, var(--primary) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.side-dot {
+  display: none;
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--destructive);
+}
+@media (min-width: 768px) {
+  .side-menu.collapsed .side-label {
+    display: none;
+  }
+  .side-menu.collapsed .side-dot {
+    display: block;
+  }
+}
+@media (max-width: 767px) {
+  .side-menu,
+  .side-menu.collapsed {
+    position: fixed;
+    left: 0;
+    z-index: 45;
+    width: 260px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+  .side-menu.open {
+    visibility: visible;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-menu {
+    transition: none !important;
+  }
 }
 .grid-line {
   stroke: var(--border);
@@ -375,9 +451,6 @@ label textarea {
   }
 }
 @media (max-width: 640px) {
-  .nav-link {
-    padding: 14px 12px;
-  }
   .triage-image {
     width: 100% !important;
   }
