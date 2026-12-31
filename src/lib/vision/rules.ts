@@ -1,3 +1,4 @@
+import { seeLabel } from "./see-options";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 export type Detection = Database["public"]["Tables"]["detections"]["Row"];
@@ -72,6 +73,9 @@ export function disposition(
 }
 /** What the AI model is told about a rule; face rules only ask about presence. */
 export function ruleDescription(d: Pick<Detection, "primitive" | "description">) {
+  // Building blocks are clear from their id; the industry choices need their label.
+  const see = seeLabel(d.primitive);
+  if (see) return `What to look for: ${see}. ${d.description}`.trim();
   if (d.primitive !== "face_allowlist") return d.description;
   return `${d.description} Report this when any person is visible in the area. Who the person is gets checked separately on site; never judge identity.`.trim();
 }

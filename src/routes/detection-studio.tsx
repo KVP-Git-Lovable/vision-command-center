@@ -27,6 +27,8 @@ import { applyIndustryPack } from "@/lib/vision/relay.functions";
 import { toast } from "sonner";
 import type { Detection } from "@/lib/vision/rules";
 import { enabledGoals, goalLabel, goalWeight, moveGoal } from "@/lib/vision/goals";
+import { enabledSee, seeGroups } from "@/lib/vision/see-options";
+import { FACE_LOG_PRIMITIVE, FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
 import { useGoalsUpdate } from "@/components/vision/use-goals";
 export const Route = createFileRoute("/detection-studio")({
   head: () => ({
@@ -183,14 +185,14 @@ function Studio() {
           <div className="mt-7 border-t pt-5">
             <h3 className="text-sm">Shared building blocks</h3>
             <div className="mt-4 flex flex-wrap gap-3">
-              {data?.primitives.map((p) => (
+              {(data ? enabledSee(data.priorities, data.primitives) : []).map((p) => (
                 <span
                   key={p.id}
-                  title={p.description}
+                  title={data?.primitives.find((b) => b.id === p.id)?.description}
                   className="flex items-center gap-2 text-xs text-muted-foreground"
                 >
                   <ScanLine className="size-3 text-accent-gold" />
-                  {p.name}
+                  {p.label}
                 </span>
               ))}
             </div>
@@ -309,13 +311,20 @@ function DetectionEditor({
     qc = useQueryClient(),
     draft = useServerFn(draftDetection),
     available = enabledGoals(data?.priorities),
+    blocks = data?.primitives ?? [],
+    visible = enabledSee(data?.priorities, blocks),
     wanted = detection?.goal ?? template?.goal ?? "safety";
   const [name, setName] = useState(detection?.name ?? template?.name ?? ""),
     [goal, setGoal] = useState(
       // A saved detection keeps its goal even after an admin switches that goal off.
       detection || available.includes(wanted) ? wanted : (available[0] ?? wanted),
     ),
-    [primitive, setPrimitive] = useState(detection?.primitive ?? template?.primitive ?? "ppe"),
+    [primitive, setPrimitive] = useState(
+      detection?.primitive ??
+        template?.primitive ??
+        (visible.find((o) => o.id === "ppe") ?? visible[0])?.id ??
+        "ppe",
+    ),
     [description, setDescription] = useState(detection?.description ?? ""),
     [zone, setZone] = useState(detection?.zone ?? ""),
     [schedule, setSchedule] = useState(detection?.schedule ?? "Always"),
@@ -334,8 +343,18 @@ function DetectionEditor({
     [busy, setBusy] = useState(false);
   async function generate() {
     setBusy(true);
+    const drafted = visible
+      .map((o) => o.id)
+      .filter((id) => id !== FACE_RULE_PRIMITIVE && id !== FACE_LOG_PRIMITIVE);
     try {
-      const d = await draft({ data: { text, goals: available } });
+      const d = await draft({
+        data: {
+          text,
+          goals: available,
+          // Face rules need photos and relay setup, so the AI never picks them.
+          primitives: drafted.length ? drafted : undefined,
+        },
+      });
       setName(d.name);
       setGoal(d.goal);
       setPrimitive(d.primitive);
@@ -460,9 +479,17 @@ function DetectionEditor({
             <label>
               What to see
               <select value={primitive} onChange={(e) => setPrimitive(e.target.value)}>
-                {data?.primitives.map((p) => (
+                {!visible.some((o) => o.id === primitive) && (
+                  <option value={primitive}>
+                    {seeGroups(blocks)
+                      .flatMap((g) => g.items)
+                      .find((o) => o.id === primitive)?.label ?? primitive}{" "}
+                    (switched off)
+                  </option>
+                )}
+                {visible.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.label}
                   </option>
                 ))}
               </select>

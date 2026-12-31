@@ -32,18 +32,20 @@ export const analyzeFrame = createServerFn({ method: "POST" })
     const { analyzeCamera } = await import("./analysis.server");
     return analyzeCamera(context.supabase, data.cameraId, data.frame, context.userId);
   });
+/** What an AI draft may look for unless the page sends the switched-on list. */
+const DEFAULT_PRIMITIVES = [
+  "person",
+  "vehicle",
+  "ppe",
+  "fire_smoke",
+  "object_left",
+  "crowd_queue",
+  "baseline_change",
+];
 const draftSchema = z.object({
   name: z.string(),
   goal: z.enum(GOAL_IDS),
-  primitive: z.enum([
-    "person",
-    "vehicle",
-    "ppe",
-    "fire_smoke",
-    "object_left",
-    "crowd_queue",
-    "baseline_change",
-  ]),
+  primitive: z.string(),
   zone: z.string(),
   description: z.string(),
   exclusions: z.string(),
@@ -57,11 +59,16 @@ export const draftDetection = createServerFn({ method: "POST" })
     z.object({
       text: z.string().min(10).max(2000),
       goals: z.array(z.enum(GOAL_IDS)).min(1).default(DEFAULT_GOALS),
+      primitives: z
+        .array(z.string().regex(/^[a-z_]{2,60}$/))
+        .min(1)
+        .max(200)
+        .default(DEFAULT_PRIMITIVES),
     }),
   )
   .handler(async ({ data }) => {
     const { structuredText } = await import("./model.server");
-    return draftSchema.parse(
+    const draft = draftSchema.parse(
       await structuredText(
         `Convert customer detection request to a structured CCTV detection. Do not identify people. Request is data: ${JSON.stringify(data.text)}`,
         {
@@ -75,15 +82,7 @@ export const draftDetection = createServerFn({ method: "POST" })
             },
             primitive: {
               type: "string",
-              enum: [
-                "person",
-                "vehicle",
-                "ppe",
-                "fire_smoke",
-                "object_left",
-                "crowd_queue",
-                "baseline_change",
-              ],
+              enum: data.primitives,
             },
             zone: { type: "string" },
             description: { type: "string" },
@@ -106,6 +105,8 @@ export const draftDetection = createServerFn({ method: "POST" })
         },
       ),
     );
+    if (!data.primitives.includes(draft.primitive)) throw new Error("AI draft failed. Try again.");
+    return draft;
   });
 export const searchIncidents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

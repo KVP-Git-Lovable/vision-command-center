@@ -2,14 +2,14 @@ import type { Json } from "@/integrations/supabase/types";
 
 // Every goal a detection can have, grouped by industry. Admins switch goals on or off under
 // Admin > Master data; Detection Studio offers only the ones that are on.
-type Goal = { id: string; label: string };
-export type GoalGroup = { id: string; name: string; goals: Goal[] };
+type MasterItem = { id: string; label: string };
+export type MasterGroup = { id: string; name: string; items: MasterItem[] };
 
-/** Goals of an industry; the industry prefix keeps ids unique across the list. */
-const group = (id: string, name: string, goals: Record<string, string>): GoalGroup => ({
+/** Choices of an industry; the industry prefix keeps ids unique across the list. */
+export const group = (id: string, name: string, items: Record<string, string>): MasterGroup => ({
   id,
   name,
-  goals: Object.entries(goals).map(([key, label]) => ({ id: `${id}_${key}`, label })),
+  items: Object.entries(items).map(([key, label]) => ({ id: `${id}_${key}`, label })),
 });
 
 export const DEFAULT_GOALS = [
@@ -20,11 +20,11 @@ export const DEFAULT_GOALS = [
   "customer_experience",
 ];
 
-export const GOAL_GROUPS: GoalGroup[] = [
+export const GOAL_GROUPS: MasterGroup[] = [
   {
     id: "general",
     name: "All industries",
-    goals: [
+    items: [
       { id: "safety", label: "Safety" },
       { id: "security", label: "Security" },
       { id: "operations", label: "Operations" },
@@ -132,7 +132,7 @@ export const GOAL_GROUPS: GoalGroup[] = [
   }),
 ];
 
-const ALL = GOAL_GROUPS.flatMap((g) => g.goals);
+const ALL = GOAL_GROUPS.flatMap((g) => g.items);
 const LABELS = new Map(ALL.map((g) => [g.id, g.label]));
 export const GOAL_IDS = ALL.map((g) => g.id);
 
@@ -148,12 +148,32 @@ const asProfile = (value: Json | undefined): Profile =>
 export const goalWeight = (value: Json | undefined, id: string) =>
   Number(asProfile(value)[id] ?? 1) || 1;
 
+/** The ids saved as switched on under a key; empty until an admin chooses. */
+export function readEnabled(value: Json | undefined, key: string): string[] {
+  const saved = asProfile(value)[key];
+  return Array.isArray(saved)
+    ? [...new Set(saved.filter((id): id is string => typeof id === "string"))]
+    : [];
+}
+
+/** Adds ids to, or takes them out of, the switched-on list. Everything else stays as saved. */
+export function setEnabled(
+  value: Json | undefined,
+  key: string,
+  current: string[],
+  ids: string[],
+  on: boolean,
+) {
+  const next = on
+    ? [...current, ...ids.filter((id) => !current.includes(id))]
+    : current.filter((id) => !ids.includes(id));
+  if (!next.length) throw new Error("Keep at least one option switched on");
+  return { ...asProfile(value), [key]: next };
+}
+
 /** Switched-on goals, highest priority first. Until an admin chooses, the original five. */
 export function enabledGoals(value: Json | undefined): string[] {
-  const saved = asProfile(value)[ENABLED_KEY];
-  const ids = Array.isArray(saved)
-    ? [...new Set(saved.filter((id): id is string => typeof id === "string" && LABELS.has(id)))]
-    : [];
+  const ids = readEnabled(value, ENABLED_KEY).filter((id) => LABELS.has(id));
   // The sort is stable, so goals with the same weight keep their saved order.
   return (ids.length ? ids : [...DEFAULT_GOALS]).sort(
     (a, b) => goalWeight(value, b) - goalWeight(value, a),
@@ -162,12 +182,7 @@ export function enabledGoals(value: Json | undefined): string[] {
 
 /** Switches goals on or off. Weights stay, so detections already using a goal score the same. */
 export function setGoalsEnabled(value: Json | undefined, ids: string[], on: boolean) {
-  const current = enabledGoals(value);
-  const next = on
-    ? [...current, ...ids.filter((id) => !current.includes(id))]
-    : current.filter((id) => !ids.includes(id));
-  if (!next.length) throw new Error("Keep at least one goal switched on");
-  return { ...asProfile(value), [ENABLED_KEY]: next };
+  return setEnabled(value, ENABLED_KEY, enabledGoals(value), ids, on);
 }
 
 /** Swaps a goal with the one above (-1) or below (1) it, weights included. */
