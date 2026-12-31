@@ -117,9 +117,9 @@ export function SettingsPanel() {
           <div className="border-t pt-7">
             <h3 className="text-sm">Team access</h3>
             <p className="mt-2 text-xs text-muted-foreground">
-              Add people and choose what they can do on the Users page.
+              Add people and choose what they can do under Admin.
             </p>
-            <Link to="/users" className="mt-4 inline-block text-sm text-primary underline">
+            <Link to="/admin/users" className="mt-4 inline-block text-sm text-primary underline">
               Open Users
             </Link>
           </div>

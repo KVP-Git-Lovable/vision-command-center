@@ -26,7 +26,10 @@ import { draftDetection } from "@/lib/vision/functions";
 import { applyIndustryPack } from "@/lib/vision/relay.functions";
 import { toast } from "sonner";
 import type { Detection } from "@/lib/vision/rules";
-const goals = ["safety", "security", "operations", "compliance", "customer_experience"];
+import { enabledGoals, goalLabel, goalWeight, moveGoal } from "@/lib/vision/goals";
+import { enabledSee, seeLabel } from "@/lib/vision/see-options";
+import { FACE_LOG_PRIMITIVE, FACE_RULE_PRIMITIVE } from "@/lib/vision/faces";
+import { useGoalsUpdate } from "@/components/vision/use-goals";
 export const Route = createFileRoute("/detection-studio")({
   head: () => ({
     meta: [
@@ -62,7 +65,8 @@ function Studio() {
       goal: string;
       impact: number;
     } | null>(null),
-    applyPack = useServerFn(applyIndustryPack);
+    applyPack = useServerFn(applyIndustryPack),
+    goals = useGoalsUpdate();
   const canManage = auth.role === "admin" || auth.role === "safety_lead";
   function edit(d: Detection | null) {
     if (!auth.user) {
@@ -79,38 +83,13 @@ function Studio() {
   }
   const pack = data?.packs.find((p) => p.id === industry);
   const templates = Array.isArray(pack?.templates) ? pack.templates : [];
-  const priority = data?.priorities;
-  const ranked = [...goals].sort(
-    (a, b) =>
-      Number(
-        priority && typeof priority === "object" && !Array.isArray(priority)
-          ? (priority[b] ?? 1)
-          : 1,
-      ) -
-      Number(
-        priority && typeof priority === "object" && !Array.isArray(priority)
-          ? (priority[a] ?? 1)
-          : 1,
-      ),
-  );
-  async function move(index: number, direction: number) {
+  const ranked = enabledGoals(data?.priorities);
+  async function move(goal: string, direction: -1 | 1) {
     if (!canManage) {
       toast.error("Your role can't change this. Ask an admin.");
       return;
     }
-    const next = [...ranked],
-      other = next[index + direction],
-      current = next[index];
-    if (!other || !current) return;
-    next[index] = other;
-    next[index + direction] = current;
-    const weights = Object.fromEntries(next.map((g, i) => [g, 5 - i]));
-    const { error } = await supabase
-      .from("priority_profiles")
-      .update({ goals: weights })
-      .eq("organization_id", auth.org);
-    if (error) toast.error(error.message);
-    else await qc.invalidateQueries({ queryKey: ["vision", auth.org] });
+    await goals.update((saved) => moveGoal(saved, goal, direction));
   }
   return (
     <>
@@ -206,14 +185,14 @@ function Studio() {
           <div className="mt-7 border-t pt-5">
             <h3 className="text-sm">Shared building blocks</h3>
             <div className="mt-4 flex flex-wrap gap-3">
-              {data?.primitives.map((p) => (
+              {(data ? enabledSee(data.priorities, data.primitives) : []).map((p) => (
                 <span
                   key={p.id}
-                  title={p.description}
+                  title={data?.primitives.find((b) => b.id === p.id)?.description}
                   className="flex items-center gap-2 text-xs text-muted-foreground"
                 >
                   <ScanLine className="size-3 text-accent-gold" />
-                  {p.name}
+                  {p.label}
                 </span>
               ))}
             </div>
@@ -226,24 +205,24 @@ function Studio() {
           </p>
           {ranked.map((g, i) => (
             <div key={g} className="mt-3 flex items-center gap-3 border-b pb-2 last:border-0">
-              <span className="w-5 text-xs text-accent-gold">0{i + 1}</span>
-              <span className="flex-1 text-xs capitalize">{g.replace("_", " ")}</span>
-              <span className="text-[10px] text-muted-foreground">×{5 - i}</span>
+              <span className="w-5 text-xs text-accent-gold">{String(i + 1).padStart(2, "0")}</span>
+              <span className="flex-1 text-xs">{goalLabel(g)}</span>
+              <span className="text-[10px] text-muted-foreground">×{goalWeight(data?.priorities, g)}</span>
               <Button
                 variant="ghost"
                 size="icon"
-                title={`Raise ${g} priority`}
-                disabled={i === 0}
-                onClick={() => move(i, -1)}
+                title={`Raise ${goalLabel(g)} priority`}
+                disabled={i === 0 || goals.saving}
+                onClick={() => move(g, -1)}
               >
                 <ChevronUp />
               </Button>
               <Button
                 variant="ghost"
                 size="icon"
-                title={`Lower ${g} priority`}
-                disabled={i === 4}
-                onClick={() => move(i, 1)}
+                title={`Lower ${goalLabel(g)} priority`}
+                disabled={i === ranked.length - 1 || goals.saving}
+                onClick={() => move(g, 1)}
               >
                 <ChevronDown />
               </Button>
@@ -330,10 +309,22 @@ function DetectionEditor({
   const { data } = useWorkspace(),
     auth = useVisionAuth(),
     qc = useQueryClient(),
-    draft = useServerFn(draftDetection);
+    draft = useServerFn(draftDetection),
+    available = enabledGoals(data?.priorities),
+    blocks = data?.primitives ?? [],
+    visible = enabledSee(data?.priorities, blocks),
+    wanted = detection?.goal ?? template?.goal ?? "safety";
   const [name, setName] = useState(detection?.name ?? template?.name ?? ""),
-    [goal, setGoal] = useState(detection?.goal ?? template?.goal ?? "safety"),
-    [primitive, setPrimitive] = useState(detection?.primitive ?? template?.primitive ?? "ppe"),
+    [goal, setGoal] = useState(
+      // A saved detection keeps its goal even after an admin switches that goal off.
+      detection || available.includes(wanted) ? wanted : (available[0] ?? wanted),
+    ),
+    [primitive, setPrimitive] = useState(
+      detection?.primitive ??
+        template?.primitive ??
+        (visible.find((o) => o.id === "ppe") ?? visible[0])?.id ??
+        "ppe",
+    ),
     [description, setDescription] = useState(detection?.description ?? ""),
     [zone, setZone] = useState(detection?.zone ?? ""),
     [schedule, setSchedule] = useState(detection?.schedule ?? "Always"),
@@ -352,8 +343,18 @@ function DetectionEditor({
     [busy, setBusy] = useState(false);
   async function generate() {
     setBusy(true);
+    const drafted = visible
+      .map((o) => o.id)
+      .filter((id) => id !== FACE_RULE_PRIMITIVE && id !== FACE_LOG_PRIMITIVE);
     try {
-      const d = await draft({ data: { text } });
+      const d = await draft({
+        data: {
+          text,
+          goals: available,
+          // Face rules need photos and relay setup, so the AI never picks them.
+          primitives: drafted.length ? drafted : undefined,
+        },
+      });
       setName(d.name);
       setGoal(d.goal);
       setPrimitive(d.primitive);
@@ -465,9 +466,12 @@ function DetectionEditor({
             <label>
               Goal
               <select value={goal} onChange={(e) => setGoal(e.target.value)}>
-                {goals.map((g) => (
+                {!available.includes(goal) && (
+                  <option value={goal}>{goalLabel(goal)} (switched off)</option>
+                )}
+                {available.map((g) => (
                   <option key={g} value={g}>
-                    {g.replace("_", " ")}
+                    {goalLabel(g)}
                   </option>
                 ))}
               </select>
@@ -475,9 +479,17 @@ function DetectionEditor({
             <label>
               What to see
               <select value={primitive} onChange={(e) => setPrimitive(e.target.value)}>
-                {data?.primitives.map((p) => (
+                {!visible.some((o) => o.id === primitive) && (
+                  <option value={primitive}>
+                    {blocks.find((b) => b.id === primitive)?.name ??
+                      seeLabel(primitive) ??
+                      primitive}{" "}
+                    (switched off)
+                  </option>
+                )}
+                {visible.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.label}
                   </option>
                 ))}
               </select>

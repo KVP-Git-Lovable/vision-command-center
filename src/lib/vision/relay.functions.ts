@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { GOAL_IDS } from "./goals";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
@@ -168,7 +169,7 @@ export const revokeSiteRelay = createServerFn({ method: "POST" })
 const templateSchema = z.object({
   name: z.string().min(2).max(120),
   primitive: z.enum(["person", "vehicle", "ppe", "fire_smoke", "object_left", "crowd_queue", "baseline_change"]),
-  goal: z.enum(["safety", "security", "operations", "compliance", "customer_experience"]),
+  goal: z.enum(GOAL_IDS),
   impact: z.number().min(1).max(5),
   description: z.string().max(2000).optional(),
   zone: z.string().max(500).optional(),
